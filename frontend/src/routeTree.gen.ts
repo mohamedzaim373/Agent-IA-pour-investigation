@@ -13,7 +13,9 @@ import { Route as IndexRouteImport } from './routes/index'
 import { Route as AlertsRouteImport } from './routes/alerts'
 import { Route as ApprovalsRouteImport } from './routes/approvals'
 import { Route as AuditRouteImport } from './routes/audit'
+import { Route as CorrelationRouteImport } from './routes/correlation'
 import { Route as EvaluationRouteImport } from './routes/evaluation'
+import { Route as KnowledgeRouteImport } from './routes/knowledge'
 import { Route as LoginRouteImport } from './routes/login'
 import { Route as PolicyRouteImport } from './routes/policy'
 import { Route as SettingsRouteImport } from './routes/settings'
@@ -40,9 +42,19 @@ const AuditRoute = AuditRouteImport.update({
   path: '/audit',
   getParentRoute: () => rootRouteImport,
 } as any)
+const CorrelationRoute = CorrelationRouteImport.update({
+  id: '/correlation',
+  path: '/correlation',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const EvaluationRoute = EvaluationRouteImport.update({
   id: '/evaluation',
   path: '/evaluation',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const KnowledgeRoute = KnowledgeRouteImport.update({
+  id: '/knowledge',
+  path: '/knowledge',
   getParentRoute: () => rootRouteImport,
 } as any)
 const LoginRoute = LoginRouteImport.update({
@@ -76,7 +88,9 @@ export interface FileRoutesByFullPath {
   '/alerts': typeof AlertsRoute
   '/approvals': typeof ApprovalsRoute
   '/audit': typeof AuditRoute
+  '/correlation': typeof CorrelationRoute
   '/evaluation': typeof EvaluationRoute
+  '/knowledge': typeof KnowledgeRoute
   '/login': typeof LoginRoute
   '/policy': typeof PolicyRoute
   '/settings': typeof SettingsRoute
@@ -88,7 +102,9 @@ export interface FileRoutesByTo {
   '/alerts': typeof AlertsRoute
   '/approvals': typeof ApprovalsRoute
   '/audit': typeof AuditRoute
+  '/correlation': typeof CorrelationRoute
   '/evaluation': typeof EvaluationRoute
+  '/knowledge': typeof KnowledgeRoute
   '/login': typeof LoginRoute
   '/policy': typeof PolicyRoute
   '/settings': typeof SettingsRoute
@@ -101,7 +117,9 @@ export interface FileRoutesById {
   '/alerts': typeof AlertsRoute
   '/approvals': typeof ApprovalsRoute
   '/audit': typeof AuditRoute
+  '/correlation': typeof CorrelationRoute
   '/evaluation': typeof EvaluationRoute
+  '/knowledge': typeof KnowledgeRoute
   '/login': typeof LoginRoute
   '/policy': typeof PolicyRoute
   '/settings': typeof SettingsRoute
@@ -115,7 +133,9 @@ export interface FileRouteTypes {
     | '/alerts'
     | '/approvals'
     | '/audit'
+    | '/correlation'
     | '/evaluation'
+    | '/knowledge'
     | '/login'
     | '/policy'
     | '/settings'
@@ -127,7 +147,9 @@ export interface FileRouteTypes {
     | '/alerts'
     | '/approvals'
     | '/audit'
+    | '/correlation'
     | '/evaluation'
+    | '/knowledge'
     | '/login'
     | '/policy'
     | '/settings'
@@ -139,7 +161,9 @@ export interface FileRouteTypes {
     | '/alerts'
     | '/approvals'
     | '/audit'
+    | '/correlation'
     | '/evaluation'
+    | '/knowledge'
     | '/login'
     | '/policy'
     | '/settings'
@@ -152,7 +176,9 @@ export interface RootRouteChildren {
   AlertsRoute: typeof AlertsRoute
   ApprovalsRoute: typeof ApprovalsRoute
   AuditRoute: typeof AuditRoute
+  CorrelationRoute: typeof CorrelationRoute
   EvaluationRoute: typeof EvaluationRoute
+  KnowledgeRoute: typeof KnowledgeRoute
   LoginRoute: typeof LoginRoute
   PolicyRoute: typeof PolicyRoute
   SettingsRoute: typeof SettingsRoute
@@ -190,11 +216,25 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuditRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/correlation': {
+      id: '/correlation'
+      path: '/correlation'
+      fullPath: '/correlation'
+      preLoaderRoute: typeof CorrelationRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/evaluation': {
       id: '/evaluation'
       path: '/evaluation'
       fullPath: '/evaluation'
       preLoaderRoute: typeof EvaluationRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/knowledge': {
+      id: '/knowledge'
+      path: '/knowledge'
+      fullPath: '/knowledge'
+      preLoaderRoute: typeof KnowledgeRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/login': {
@@ -240,7 +280,9 @@ const rootRouteChildren: RootRouteChildren = {
   AlertsRoute: AlertsRoute,
   ApprovalsRoute: ApprovalsRoute,
   AuditRoute: AuditRoute,
+  CorrelationRoute: CorrelationRoute,
   EvaluationRoute: EvaluationRoute,
+  KnowledgeRoute: KnowledgeRoute,
   LoginRoute: LoginRoute,
   PolicyRoute: PolicyRoute,
   SettingsRoute: SettingsRoute,

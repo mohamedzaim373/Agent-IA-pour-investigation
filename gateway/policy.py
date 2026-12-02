@@ -218,9 +218,15 @@ class Policy:
                 a["value"], otype, self.internal_domains
             ):
                 return "observable interne : exposition à un service externe interdite (GP-08)"
-        elif tool == "attack_search":
+        elif tool in {"attack_search", "knowledge_search"}:
             if a["k"] > cfg.get("max_k", 10):
                 return f"k={a['k']} supérieur au maximum de {cfg.get('max_k')}"
+        elif tool == "correlate_alerts":
+            if a["window_minutes"] > cfg.get("max_window_minutes", 1440):
+                return f"fenêtre de {a['window_minutes']} min supérieure au maximum de {cfg.get('max_window_minutes')} min"
+        elif tool == "host_vulnerabilities":
+            if a["limit"] > cfg.get("max_results", 200):
+                return f"limite de {a['limit']} résultats supérieure au maximum de {cfg.get('max_results')}"
         return None
 
     def _check_budget(self, tool: str, cfg: dict[str, Any], usage: BudgetUsage) -> str | None:

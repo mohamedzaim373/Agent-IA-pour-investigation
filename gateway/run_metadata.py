@@ -34,4 +34,11 @@ def collect_run_metadata(*, llm: Any, policy: Any, backend: str, connectors: dic
     if rag is not None:
         meta["attack_kb"] = {"version": getattr(rag, "kb_version", "?"), "sha256": getattr(rag, "kb_sha256", "?"),
                              "embedder": getattr(rag, "embedder_name", "?")}
+    kb_tools = connectors.get("knowledge_base")
+    kb = getattr(kb_tools, "kb", None)
+    if kb is not None:
+        index = kb.state.get("index") or {}
+        meta["knowledge_base"] = {"status": kb.state.get("status"), "fingerprint": index.get("fingerprint"),
+                                  "encoder": index.get("encoder"), "built_at": index.get("built_at"),
+                                  "reranker": kb.config.reranker_model}
     return meta

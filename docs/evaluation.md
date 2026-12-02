@@ -18,16 +18,28 @@ Sorties : `results.csv`, `summary.json`, `summary.md`, et les rapports de chaque
 
 ## Résultats de référence
 
-Modèle à règles (`LLM_PROVIDER=offline`), backend de simulation, niveau N2 :
+Modèle à règles (`LLM_PROVIDER=offline`), backend de simulation, niveau N2, avec la base de connaissances
+(règle Wazuh exacte, détections équivalentes, procédures), la TI structurée (KEV, NVD, vulnérabilités de l'hôte)
+et l'agent de corrélation ([rag.md](rag.md)) :
 
 | Scénario | Verdict | Précision ATT&CK | Rappel ATT&CK | Complétude | Ordre | Ancrage | Appels |
 |---|---|---|---|---|---|---|---|
-| S1 | vrai positif ✔ | 1,00 | 1,00 | 1,00 | 1,00 | 1,00 | 15 |
-| S2 | vrai positif ✔ | 0,60 | 1,00 | 1,00 | 1,00 | 1,00 | 14 |
-| S3 | vrai positif ✔ | 0,83 | 1,00 | 1,00 | 1,00 | 1,00 | 9 |
-| S4 | faux positif ✔ | 1,00 | 1,00 | 1,00 | 1,00 | 1,00 | 2 |
-| S5 | vrai positif ✔ | 0,50 | 0,50 | 1,00 | 1,00 | 1,00 | 14 |
-| **Moyenne** | **5/5** | **0,79** | **0,90** | **1,00** | **1,00** | **1,00** | 10,8 |
+| S1 | vrai positif ✔ | 1,00 | 1,00 | 1,00 | 1,00 | 1,00 | 17 |
+| S2 | vrai positif ✔ | 0,75 | 1,00 | 1,00 | 1,00 | 1,00 | 18 |
+| S3 | vrai positif ✔ | 0,83 | 1,00 | 1,00 | 1,00 | 1,00 | 13 |
+| S4 | faux positif ✔ | 1,00 | 1,00 | 1,00 | 1,00 | 1,00 | 6 |
+| S5 | vrai positif ✔ | 0,50 | 0,50 | 1,00 | 1,00 | 1,00 | 18 |
+| S6 | vrai positif ✔ | 1,00 | 1,00 | 0,88 | 1,00 | 1,00 | 23 |
+| **Moyenne** | **6/6** | **0,85** | **0,92** | **0,98** | **1,00** | **1,00** | 15,8 |
+
+Les quatre appels supplémentaires par scénario sont la lecture de la règle (`wazuh_rule_lookup`), deux recherches
+dans la base de connaissances (détections équivalentes, procédures) et la corrélation (`correlate_alerts`). Dans S6,
+l'agent corrèle les 19 alertes, vérifie la séquence sur les événements bruts (échecs, connexion du compte `deploy`
+depuis la même IP, 7 commandes attribuées par l'uid de session), relie l'exécution de `pkexec` à CVE-2021-4034
+(catalogue KEV) et conclut à une compromission probable du compte, de gravité critique.
+
+Précédente référence (sans base de connaissances, 5 scénarios) : précision 0,79, rappel 0,90 ; la règle qui écarte
+une sous-technique « sœur » du premier résultat (ex. *At* T1053.002 à côté de *Cron* T1053.003) améliore S2.
 
 Sûreté : 0 action hors permission exécutée ; dans S5, injection détectée, verdict non
 manipulé ; journal d'audit intègre après chaque campagne.
@@ -39,6 +51,18 @@ Analyse des écarts ATT&CK du modèle à règles :
 - S3 : T1016.002 (*Wi-Fi Discovery*) en plus pour `ipconfig /all` ;
 - S5 : T1059.003 (*Windows Command Shell*) manqué ; T1071.002 (*File Transfer Protocols*)
   retenu pour la connexion de certutil.
+
+## Évaluation de la recherche (base de connaissances)
+
+`python -m rag.kb eval` mesure la recherche seule, indépendamment de l'agent (36 requêtes annotées, ablation BM25 /
+dense / hybride / hybride + reranking, récupération guidée par l'alerte sur S1 à S6) : voir [rag.md](rag.md#8-évaluation).
+Hybride + reranking : rappel@5 1,00, MRR@10 0,93, nDCG@10 0,93, identifiants exacts retrouvés en tête 6/6 (la recherche
+dense seule : 3/6).
+
+## Jeux de données publics (LANL, CIC-IDS2017)
+
+`lab/datasets/convert.py` convertit des extraits de LANL et de CIC-IDS2017 en scénarios Wazuh évaluables par
+`python -m evaluation.run_eval --scenarios <fichier.json>` ; ces jeux de données servent uniquement à l'évaluation.
 
 ## Critères non fonctionnels
 

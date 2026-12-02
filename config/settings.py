@@ -87,6 +87,20 @@ class Settings:
     sbert_model: str = "sentence-transformers/all-MiniLM-L6-v2"
     vector_store: str = "memory"  # memory | chroma
 
+    # --- Base de connaissances (RAG hybride Qdrant) et TI structurée ---
+    kb_enabled: bool = True
+    kb_auto_index: bool = True            # construit l'index Qdrant au démarrage du service s'il manque
+    kb_qdrant_path: str = str(ROOT_DIR / "investigation_lab" / "data" / "qdrant")  # mode embarqué ; ":memory:" pour les tests
+    kb_qdrant_url: str = ""               # mode serveur (ex. http://qdrant:6333)
+    kb_qdrant_api_key: str = field(default="", repr=False)
+    kb_embedding_model: str = "BAAI/bge-small-en-v1.5"   # ou « lsa » (sans téléchargement)
+    kb_reranker_model: str = "Xenova/ms-marco-MiniLM-L-6-v2"  # ou « lexical »
+    kb_models_dir: str = str(ROOT_DIR / ".cache" / "fastembed")
+    kb_corpus_dir: str = str(ROOT_DIR / "knowledge" / "corpus")
+    kb_nvd_online: bool = True            # API NVD pour les CVE absentes de l'instantané (identifiants publics)
+    nvd_api_key: str = field(default="", repr=False)
+    abusech_auth_key: str = field(default="", repr=False)  # URLhaus, ThreatFox, MalwareBazaar
+
     # --- Intégration Wazuh -> API ---
     webhook_token: str = field(default="", repr=False)
     webhook_analyst: str = "soc-duty"
@@ -156,6 +170,18 @@ def load_settings(**overrides) -> Settings:
         embedder=_env("EMBEDDER", "tfidf").lower(),
         sbert_model=_env("SBERT_MODEL", Settings.sbert_model),
         vector_store=_env("VECTOR_STORE", "memory").lower(),
+        kb_enabled=_env_bool("KB_ENABLED", True),
+        kb_auto_index=_env_bool("KB_AUTO_INDEX", True),
+        kb_qdrant_path=_env("KB_QDRANT_PATH") or Settings.kb_qdrant_path,
+        kb_qdrant_url=_env("KB_QDRANT_URL"),
+        kb_qdrant_api_key=_env("KB_QDRANT_API_KEY"),
+        kb_embedding_model=_env("KB_EMBEDDING_MODEL", Settings.kb_embedding_model),
+        kb_reranker_model=_env("KB_RERANKER_MODEL", Settings.kb_reranker_model),
+        kb_models_dir=_env("KB_MODELS_DIR") or Settings.kb_models_dir,
+        kb_corpus_dir=_env("KB_CORPUS_DIR") or Settings.kb_corpus_dir,
+        kb_nvd_online=_env_bool("KB_NVD_ONLINE", True),
+        nvd_api_key=_env("NVD_API_KEY"),
+        abusech_auth_key=_env("ABUSECH_AUTH_KEY"),
         webhook_token=_env("WEBHOOK_TOKEN"),
         webhook_analyst=_env("WEBHOOK_ANALYST", "soc-duty"),
         auth_mode=_env("AUTH_MODE", "token").lower(),

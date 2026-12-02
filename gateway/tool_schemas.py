@@ -132,6 +132,96 @@ class AttackSearchArgs(_StrictArgs):
     tactic: str | None = Field(default=None, max_length=64)
 
 
+KB_COLLECTIONS = ("wazuh_rules", "mitre_attack", "sigma_rules", "incident_response", "detection_guides")
+KB_SOURCES = ("Wazuh", "MITRE ATT&CK", "Sigma", "Elastic", "Splunk", "NIST", "Playbook")
+
+
+class KnowledgeSearchArgs(_StrictArgs):
+    """Recherche hybride (dense + BM25 + reranking) dans la base de connaissances (Qdrant)."""
+
+    query: str = Field(min_length=3, max_length=1500)
+    collections: list[str] = Field(default_factory=list, max_length=5, description="Collections Qdrant (toutes si vide)")
+    mitre_ids: list[str] = Field(default_factory=list, max_length=10, description="Filtre : techniques ATT&CK")
+    source: str | None = Field(default=None, description="Filtre : Wazuh, MITRE ATT&CK, Sigma, Elastic, Splunk, NIST, Playbook")
+    document_type: str | None = Field(default=None, max_length=32)
+    rule_id: str | None = Field(default=None, pattern=r"^[A-Za-z0-9\-]{1,64}$")
+    platform: str | None = Field(default=None, pattern=r"^(Windows|Linux|macOS)$", description="Préférence de plateforme (reranking)")
+    k: int = Field(default=5, ge=1, le=20)
+
+    @field_validator("collections")
+    @classmethod
+    def _collections(cls, v: list[str]) -> list[str]:
+        for c in v:
+            if c not in KB_COLLECTIONS:
+                raise ValueError(f"collection inconnue : {c}")
+        return v
+
+    @field_validator("mitre_ids")
+    @classmethod
+    def _mitre(cls, v: list[str]) -> list[str]:
+        import re as _re
+
+        out = []
+        for t in v:
+            if not _re.fullmatch(r"T\d{4}(\.\d{3})?", t.strip().upper()):
+                raise ValueError(f"identifiant ATT&CK invalide : {t}")
+            out.append(t.strip().upper())
+        return out
+
+    @field_validator("source")
+    @classmethod
+    def _source(cls, v: str | None) -> str | None:
+        if v is not None and v not in KB_SOURCES:
+            raise ValueError(f"source inconnue : {v}")
+        return v
+
+
+class WazuhRuleLookupArgs(_StrictArgs):
+    """Règle Wazuh exacte (XML, conditions, fréquence, MITRE), ses parents et son décodeur."""
+
+    rule_id: str = Field(pattern=r"^\d{1,7}$")
+
+
+class CveLookupArgs(_StrictArgs):
+    """Fiche d'une CVE : catalogue CISA KEV (exploitation avérée) et NVD (CVSS, CWE)."""
+
+    cve: str = Field(pattern=r"^(?i:CVE)-\d{4}-\d{4,7}$")
+
+    @field_validator("cve")
+    @classmethod
+    def _upper(cls, v: str) -> str:
+        return v.upper()
+
+
+class HostVulnerabilitiesArgs(_StrictArgs):
+    """Vulnérabilités détectées sur un hôte (index wazuh-states-vulnerabilities-*), priorisées avec KEV."""
+
+    host: str = Field(pattern=SAFE_NAME)
+    min_score: float = Field(default=0.0, ge=0.0, le=10.0)
+    limit: int = Field(default=50, ge=1, le=200)
+
+
+class CorrelateAlertsArgs(_StrictArgs):
+    """Corrélation des alertes partageant un hôte, une IP source ou un compte dans une fenêtre de temps."""
+
+    around: datetime = Field(description="Instant de référence (ISO 8601, UTC)")
+    window_minutes: int = Field(default=120, ge=5, le=1440)
+    host: str | None = Field(default=None, pattern=SAFE_NAME)
+    src_ip: str | None = Field(default=None, pattern=r"^[0-9a-fA-F:.]{3,45}$")
+    user: str | None = Field(default=None, pattern=SAFE_NAME)
+
+    @field_validator("around")
+    @classmethod
+    def _utc(cls, v: datetime) -> datetime:
+        return _to_utc(v)
+
+    @model_validator(mode="after")
+    def _entity(self) -> "CorrelateAlertsArgs":
+        if not (self.host or self.src_ip or self.user):
+            raise ValueError("préciser au moins un hôte, une IP source ou un compte")
+        return self
+
+
 class IsolateHostArgs(_StrictArgs):
     """Confinement réseau d'un hôte (niveau N3, non implémenté)."""
 
@@ -157,8 +247,20 @@ TOOL_SCHEMAS: dict[str, ToolSpec] = {
         ToolSpec("search_logs", SearchLogsArgs, "Rechercher des événements dans les journaux Wazuh/Sysmon."),
         ToolSpec("get_process_tree", ProcessTreeArgs, "Reconstruire l'arbre de processus autour d'un processus."),
         ToolSpec("misp_lookup", MispLookupArgs, "Vérifier la présence d'un observable dans MISP."),
-        ToolSpec("ti_lookup", TiLookupArgs, "Obtenir la réputation d'un observable (VirusTotal, AbuseIPDB)."),
+        ToolSpec("ti_lookup", TiLookupArgs,
+                 "Obtenir la réputation d'un observable (VirusTotal, AbuseIPDB, URLhaus, ThreatFox, MalwareBazaar)."),
         ToolSpec("attack_search", AttackSearchArgs, "Rechercher les techniques ATT&CK correspondant à un comportement."),
+        ToolSpec("wazuh_rule_lookup", WazuhRuleLookupArgs,
+                 "Lire la règle Wazuh déclenchée : XML, conditions, fréquence, règles parentes, décodeur, MITRE."),
+        ToolSpec("knowledge_search", KnowledgeSearchArgs,
+                 "Rechercher dans la base de connaissances (règles Wazuh, ATT&CK, Sigma, Elastic, Splunk, NIST, "
+                 "procédures) : recherche hybride avec filtres de métadonnées et reranking."),
+        ToolSpec("cve_lookup", CveLookupArgs, "Obtenir la fiche d'une CVE : exploitation avérée (CISA KEV) et CVSS (NVD)."),
+        ToolSpec("host_vulnerabilities", HostVulnerabilitiesArgs,
+                 "Lister les vulnérabilités détectées par Wazuh sur un hôte, priorisées avec le catalogue KEV."),
+        ToolSpec("correlate_alerts", CorrelateAlertsArgs,
+                 "Corréler les alertes d'un même hôte, d'une même IP ou d'un même compte et vérifier la séquence "
+                 "sur les événements bruts."),
         ToolSpec("isolate_host", IsolateHostArgs, "Isoler un hôte du réseau (N3, non implémenté)."),
     )
 }

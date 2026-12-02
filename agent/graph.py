@@ -83,7 +83,7 @@ class AgentContext:
     directives: "queue.Queue[dict[str, Any]]" = field(default_factory=queue.Queue)
     backend: str = "simulation"
     max_replans: int = 8
-    max_new_steps: int = 8
+    max_new_steps: int = 12
     max_repairs: int = 1
     fallback_llm: BaseLLM = field(default_factory=OfflineLLM)
     control: RunControl = field(default_factory=RunControl)

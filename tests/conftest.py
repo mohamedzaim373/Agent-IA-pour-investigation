@@ -24,7 +24,13 @@ def rag():
 @pytest.fixture()
 def settings(tmp_path):
     return load_settings(backend="simulation", llm_provider="offline", data_dir=tmp_path / "data",
-                         runs_dir=tmp_path / "runs", db_url="", webhook_token="secret-webhook")
+                         runs_dir=tmp_path / "runs", db_url="", webhook_token="secret-webhook", **KB_TEST)
+
+
+# Base de connaissances en test : pas d'index Qdrant persistant ni de téléchargement de modèle ; la recherche
+# utilise le repli lexical sur le corpus versionné (les tests de test_kb.py construisent un index Qdrant en mémoire).
+KB_TEST = {"kb_qdrant_path": ":memory:", "kb_auto_index": False, "kb_embedding_model": "lsa",
+           "kb_reranker_model": "lexical", "kb_nvd_online": False}
 
 
 @pytest.fixture()

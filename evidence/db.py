@@ -12,6 +12,9 @@ Tables :
   alerts          file des alertes reçues du SIEM (EF-01)
   evaluations     campagnes d'évaluation lancées depuis l'interface (chapitre 14)
   ti_cache        cache des enrichissements de Threat Intelligence
+  kev_catalog     catalogue CISA KEV (recherches exactes par CVE, pas d'embeddings)
+  cve_records     fiches CVE de la NVD (instantané des CVE KEV + cache des requêtes à l'API)
+  correlations    corrélations d'alertes calculées (séquences, vérifications, conclusion)
 """
 
 from __future__ import annotations
@@ -160,6 +163,57 @@ ti_cache = Table(
     Column("value", String(512), nullable=False),
     Column("response_json", Text, nullable=False),
     Column("fetched_at", Float, nullable=False),
+)
+
+
+kev_catalog = Table(
+    "kev_catalog",
+    metadata,
+    Column("cve_id", String(32), primary_key=True),
+    Column("vendor", String(256)),
+    Column("product", String(256)),
+    Column("name", Text),
+    Column("date_added", String(16)),
+    Column("due_date", String(16)),
+    Column("ransomware", String(16)),
+    Column("required_action", Text),
+    Column("description", Text),
+    Column("notes", Text),
+    Column("cwes_json", Text, nullable=False, default="[]"),
+    Column("catalog_version", String(32), nullable=False),
+)
+
+cve_records = Table(
+    "cve_records",
+    metadata,
+    Column("cve_id", String(32), primary_key=True),
+    Column("published", String(16)),
+    Column("last_modified", String(16)),
+    Column("status", String(64)),
+    Column("cvss_version", String(8)),
+    Column("cvss_score", Float),
+    Column("cvss_severity", String(16)),
+    Column("cvss_vector", String(256)),
+    Column("cwe_json", Text, nullable=False, default="[]"),
+    Column("description", Text),
+    Column("references_json", Text, nullable=False, default="[]"),
+    Column("source", String(32), nullable=False),  # nvd-snapshot | nvd-api
+    Column("fetched_at", Float, nullable=False),
+)
+
+
+correlations = Table(
+    "correlations",
+    metadata,
+    Column("id", String(32), primary_key=True),
+    Column("created_at", String(40), nullable=False),
+    Column("analyst_id", String(64), nullable=False),
+    Column("alert_id", String(128)),
+    Column("pattern", String(64)),
+    Column("score", Integer, nullable=False, default=0),
+    Column("verified", Integer, nullable=False, default=0),
+    Column("alerts", Integer, nullable=False, default=0),
+    Column("result_json", Text, nullable=False),
 )
 
 

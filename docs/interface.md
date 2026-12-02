@@ -20,6 +20,8 @@ chargée (`config/policy.yaml`) et, pour une enquête en cours, le fil d'événe
 | Journal d'audit | `GET /api/audit` (périmètre selon le rôle), `GET /api/audit/verify`, `GET /api/audit/chain` |
 | Politique | `GET /api/policy` |
 | Évaluation | `GET /api/evaluations`, `POST /api/evaluations` |
+| Base de connaissances | `GET /api/kb/stats`, `GET /api/kb/search` (filtres, mode hybride / dense / BM25, reranking), `GET /api/kb/documents/{doc_id}`, `GET /api/kb/wazuh-rules/{id}`, `POST /api/kb/alert-context`, `GET /api/ti/cve/{cve}`, `POST /api/kb/reindex` (responsable SOC) — voir [rag.md](rag.md) |
+| Corrélation | `POST /api/correlations` (`alert_id`, fenêtre), `GET /api/correlations`, `GET /api/correlations/{id}`, `GET /api/hosts/{host}/vulnerabilities` |
 | Paramètres | `GET /api/health`, `GET /api/health/connectors?force=true` |
 | Intégration Wazuh | `POST /api/alerts/wazuh` (en-tête `X-Webhook-Token`) : alerte ajoutée à la file, investigation lancée (désactivable : `WEBHOOK_AUTO_INVESTIGATE=false`) |
 
@@ -47,10 +49,20 @@ La documentation interactive de l'API est disponible sur `/api/docs`.
 - **Droits** : l'auditeur est en lecture seule (aucun lancement, aucune décision) mais lit tout le
   journal ; un analyste ne voit que les entrées d'audit de ses propres investigations.
 
+## Base de connaissances, corrélation et rapport enrichi
+
+- La fiche d'une alerte propose « Contexte (base de connaissances) » et « Corréler les alertes liées ».
+- L'onglet Rapport affiche le risque, la corrélation (séquence et vérifications), les vulnérabilités de l'hôte
+  (KEV), les étapes d'investigation recommandées, les détections équivalentes et les références ; chaque élément
+  renvoie à sa preuve.
+
 ## Validation de bout en bout
 
 `scripts/run_e2e.sh` démarre un service neuf (laboratoire simulé), crée les jetons de démonstration et
 exécute `frontend/e2e/parcours-analyste.cjs` dans Chromium : connexion, file d'alertes, lancement,
 validations, six onglets, tiroir de preuve, arrêt manuel et rapport partiel, consigne, historique des
 approbations, politique, connecteurs, campagne d'évaluation, vérification locale et serveur de la chaîne
-en tant qu'auditeur, droits de l'auditeur, absence d'erreur JavaScript (23 vérifications).
+en tant qu'auditeur, droits de l'auditeur, absence d'erreur JavaScript (23 vérifications), puis
+`frontend/e2e/base-connaissances.cjs` sur l'index Qdrant réel : état de l'index, identifiant exact en tête, recherche
+sémantique avec rangs dense / BM25 et reranking, règle en XML d'origine, contexte d'une alerte, fiche CVE, corrélation
+vérifiée (4 vérifications confirmées), vulnérabilités KEV, rapport S6 enrichi (13 vérifications).

@@ -1,0 +1,2317 @@
+{
+  "summary": {
+    "index": {
+      "status": "ready",
+      "encoder": "fastembed:BAAI/bge-small-en-v1.5",
+      "reranker": "cross-encoder:Xenova/ms-marco-MiniLM-L-6-v2",
+      "documents": 15827
+    },
+    "queries": {
+      "bm25": {
+        "recall@5": 0.889,
+        "mrr@10": 0.842,
+        "ndcg@10": 0.844,
+        "hit@1": 0.806,
+        "ms_per_query": 49.1,
+        "exact_hit@1": 1.0
+      },
+      "dense": {
+        "recall@5": 0.944,
+        "mrr@10": 0.894,
+        "ndcg@10": 0.881,
+        "hit@1": 0.861,
+        "ms_per_query": 45.3,
+        "exact_hit@1": 0.5
+      },
+      "hybrid_rrf": {
+        "recall@5": 1.0,
+        "mrr@10": 0.905,
+        "ndcg@10": 0.909,
+        "hit@1": 0.833,
+        "ms_per_query": 74.1,
+        "exact_hit@1": 1.0
+      },
+      "hybrid_rrf_rerank": {
+        "recall@5": 1.0,
+        "mrr@10": 0.931,
+        "ndcg@10": 0.927,
+        "hit@1": 0.861,
+        "ms_per_query": 612.0,
+        "exact_hit@1": 1.0
+      }
+    },
+    "alerts": {
+      "rule_found": 1.0,
+      "technique_in_truth": 1.0,
+      "detection_matches_truth": 1.0,
+      "ms_per_alert": 4678
+    }
+  },
+  "query_rows": [
+    {
+      "mode": "bm25",
+      "query": "sshd brute force non existent user",
+      "collection": "wazuh_rules",
+      "kind": "semantic",
+      "recall@5": 1.0,
+      "mrr@10": 1.0,
+      "ndcg@10": 1.0,
+      "hit@1": 1.0,
+      "top": [
+        "wazuh:rule:5712",
+        "wazuh:rule:5710",
+        "wazuh:rule:51011"
+      ]
+    },
+    {
+      "mode": "bm25",
+      "query": "multiple failed ssh logins from the same source address",
+      "collection": "wazuh_rules",
+      "kind": "semantic",
+      "recall@5": 0.0,
+      "mrr@10": 0.1,
+      "ndcg@10": 0.289,
+      "hit@1": 0.0,
+      "top": [
+        "wazuh:rule:3601",
+        "wazuh:rule:3651",
+        "wazuh:rule:11215"
+      ]
+    },
+    {
+      "mode": "bm25",
+      "query": "5715",
+      "collection": "wazuh_rules",
+      "kind": "exact",
+      "recall@5": 1.0,
+      "mrr@10": 1.0,
+      "ndcg@10": 1.0,
+      "hit@1": 1.0,
+      "top": [
+        "wazuh:rule:5715",
+        "wazuh:rule:99903"
+      ]
+    },
+    {
+      "mode": "bm25",
+      "query": "rule 92900 lsass",
+      "collection": "wazuh_rules",
+      "kind": "exact",
+      "recall@5": 1.0,
+      "mrr@10": 1.0,
+      "ndcg@10": 1.0,
+      "hit@1": 1.0,
+      "top": [
+        "wazuh:rule:92900",
+        "wazuh:rule:184696",
+        "wazuh:rule:61625"
+      ]
+    },
+    {
+      "mode": "bm25",
+      "query": "successful sudo to root",
+      "collection": "wazuh_rules",
+      "kind": "semantic",
+      "recall@5": 1.0,
+      "mrr@10": 1.0,
+      "ndcg@10": 0.759,
+      "hit@1": 1.0,
+      "top": [
+        "wazuh:rule:5402",
+        "wazuh:rule:5400",
+        "wazuh:rule:2504"
+      ]
+    },
+    {
+      "mode": "bm25",
+      "query": "new user added to the system",
+      "collection": "wazuh_rules",
+      "kind": "semantic",
+      "recall@5": 1.0,
+      "mrr@10": 1.0,
+      "ndcg@10": 1.0,
+      "hit@1": 1.0,
+      "top": [
+        "wazuh:rule:5902",
+        "wazuh:rule:5901",
+        "wazuh:rule:2960"
+      ]
+    },
+    {
+      "mode": "bm25",
+      "query": "auditd command execution audit-wazuh-c",
+      "collection": "wazuh_rules",
+      "kind": "semantic",
+      "recall@5": 0.0,
+      "mrr@10": 0.0,
+      "ndcg@10": 0.0,
+      "hit@1": 0.0,
+      "top": [
+        "wazuh:rule:80712",
+        "wazuh:rule:80714",
+        "wazuh:decoder:auditd-config_change"
+      ]
+    },
+    {
+      "mode": "bm25",
+      "query": "lsass process accessed with read permissions credential dumping",
+      "collection": "wazuh_rules",
+      "kind": "semantic",
+      "recall@5": 1.0,
+      "mrr@10": 1.0,
+      "ndcg@10": 1.0,
+      "hit@1": 1.0,
+      "top": [
+        "wazuh:rule:92900",
+        "wazuh:rule:92403",
+        "wazuh:rule:184696"
+      ]
+    },
+    {
+      "mode": "bm25",
+      "query": "powershell launched with an encoded command",
+      "collection": "wazuh_rules",
+      "kind": "semantic",
+      "recall@5": 1.0,
+      "mrr@10": 0.333,
+      "ndcg@10": 0.5,
+      "hit@1": 0.0,
+      "top": [
+        "wazuh:rule:92059",
+        "wazuh:rule:92058",
+        "wazuh:rule:92057"
+      ]
+    },
+    {
+      "mode": "bm25",
+      "query": "pkexec privilege escalation CVE-2021-4034",
+      "collection": "wazuh_rules",
+      "kind": "exact",
+      "recall@5": 1.0,
+      "mrr@10": 1.0,
+      "ndcg@10": 1.0,
+      "hit@1": 1.0,
+      "top": [
+        "wazuh:rule:100242",
+        "wazuh:rule:80792",
+        "wazuh:rule:91005"
+      ]
+    },
+    {
+      "mode": "bm25",
+      "query": "scheduled task was created",
+      "collection": "wazuh_rules",
+      "kind": "semantic",
+      "recall@5": 1.0,
+      "mrr@10": 1.0,
+      "ndcg@10": 0.818,
+      "hit@1": 1.0,
+      "top": [
+        "wazuh:rule:60228",
+        "wazuh:rule:67016",
+        "wazuh:rule:67015"
+      ]
+    },
+    {
+      "mode": "bm25",
+      "query": "T1003.001",
+      "collection": "mitre_attack",
+      "kind": "exact",
+      "recall@5": 1.0,
+      "mrr@10": 1.0,
+      "ndcg@10": 1.0,
+      "hit@1": 1.0,
+      "top": [
+        "mitre:technique:T1003.001",
+        "mitre:software:S0005",
+        "mitre:software:S0349"
+      ]
+    },
+    {
+      "mode": "bm25",
+      "query": "dumping credentials from lsass process memory",
+      "collection": "mitre_attack",
+      "kind": "semantic",
+      "recall@5": 1.0,
+      "mrr@10": 0.25,
+      "ndcg@10": 0.431,
+      "hit@1": 0.0,
+      "top": [
+        "mitre:mitigation:M1043",
+        "mitre:technique:T1003",
+        "mitre:software:S0005"
+      ]
+    },
+    {
+      "mode": "bm25",
+      "query": "adversaries abuse cron to schedule recurring execution of malicious code",
+      "collection": "mitre_attack",
+      "kind": "semantic",
+      "recall@5": 1.0,
+      "mrr@10": 1.0,
+      "ndcg@10": 1.0,
+      "hit@1": 1.0,
+      "top": [
+        "mitre:technique:T1053.003",
+        "mitre:technique:T1053.002",
+        "mitre:technique:T1053.007"
+      ]
+    },
+    {
+      "mode": "bm25",
+      "query": "requesting kerberos service tickets to crack offline",
+      "collection": "mitre_attack",
+      "kind": "semantic",
+      "recall@5": 1.0,
+      "mrr@10": 1.0,
+      "ndcg@10": 1.0,
+      "hit@1": 1.0,
+      "top": [
+        "mitre:technique:T1558.003",
+        "mitre:technique:T1558.004",
+        "mitre:technique:T1558.002"
+      ]
+    },
+    {
+      "mode": "bm25",
+      "query": "pass the hash lateral movement with ntlm hashes",
+      "collection": "mitre_attack",
+      "kind": "semantic",
+      "recall@5": 1.0,
+      "mrr@10": 1.0,
+      "ndcg@10": 1.0,
+      "hit@1": 1.0,
+      "top": [
+        "mitre:technique:T1550.002",
+        "mitre:technique:T1550.003",
+        "mitre:technique:T1021.002"
+      ]
+    },
+    {
+      "mode": "bm25",
+      "query": "encrypting files on the victim to extort a ransom",
+      "collection": "mitre_attack",
+      "kind": "semantic",
+      "recall@5": 1.0,
+      "mrr@10": 1.0,
+      "ndcg@10": 1.0,
+      "hit@1": 1.0,
+      "top": [
+        "mitre:technique:T1486",
+        "mitre:software:S0449",
+        "mitre:group:G1009"
+      ]
+    },
+    {
+      "mode": "bm25",
+      "query": "web shell installed on an internet facing server",
+      "collection": "mitre_attack",
+      "kind": "semantic",
+      "recall@5": 0.0,
+      "mrr@10": 0.0,
+      "ndcg@10": 0.0,
+      "hit@1": 0.0,
+      "top": [
+        "mitre:technique:T1505.004",
+        "mitre:technique:T1608.003",
+        "mitre:technique:T1190"
+      ]
+    },
+    {
+      "mode": "bm25",
+      "query": "one password tried against many accounts",
+      "collection": "mitre_attack",
+      "kind": "semantic",
+      "recall@5": 1.0,
+      "mrr@10": 1.0,
+      "ndcg@10": 1.0,
+      "hit@1": 1.0,
+      "top": [
+        "mitre:technique:T1110.003",
+        "mitre:technique:T1110",
+        "mitre:technique:T1556.002"
+      ]
+    },
+    {
+      "mode": "bm25",
+      "query": "command and control over dns queries",
+      "collection": "mitre_attack",
+      "kind": "semantic",
+      "recall@5": 1.0,
+      "mrr@10": 1.0,
+      "ndcg@10": 1.0,
+      "hit@1": 1.0,
+      "top": [
+        "mitre:technique:T1071.004",
+        "mitre:technique:T1568.002",
+        "mitre:technique:T1568.003"
+      ]
+    },
+    {
+      "mode": "bm25",
+      "query": "registry run keys startup folder persistence",
+      "collection": "mitre_attack",
+      "kind": "semantic",
+      "recall@5": 1.0,
+      "mrr@10": 1.0,
+      "ndcg@10": 1.0,
+      "hit@1": 1.0,
+      "top": [
+        "mitre:technique:T1547.001",
+        "mitre:software:S1041",
+        "mitre:software:S0500"
+      ]
+    },
+    {
+      "mode": "bm25",
+      "query": "powershell encoded command line",
+      "collection": "sigma_rules",
+      "kind": "semantic",
+      "recall@5": 1.0,
+      "mrr@10": 1.0,
+      "ndcg@10": 0.933,
+      "hit@1": 1.0,
+      "top": [
+        "sigma:b9d9cc83-380b-4ba3-8d8f-60c0e7e2930c",
+        "sigma:fdb62a13-9a81-4e5c-a38f-ea93a16f6d7c",
+        "sigma:ca2092a1-c273-4878-9b4b-0d60115bf5ea"
+      ]
+    },
+    {
+      "mode": "bm25",
+      "query": "certutil urlcache download",
+      "collection": "sigma_rules",
+      "kind": "semantic",
+      "recall@5": 1.0,
+      "mrr@10": 1.0,
+      "ndcg@10": 0.977,
+      "hit@1": 1.0,
+      "top": [
+        "sigma:19b08b1c-861d-4e75-a1ef-ea0c1baf202b",
+        "sigma:13e6fe51-d478-4c7e-b0f2-6da9b400a829",
+        "sigma:42a5f1e7-9603-4f6d-97ae-3f37d130d794"
+      ]
+    },
+    {
+      "mode": "bm25",
+      "query": "lsass memory dump with comsvcs minidump",
+      "collection": "sigma_rules",
+      "kind": "semantic",
+      "recall@5": 1.0,
+      "mrr@10": 1.0,
+      "ndcg@10": 0.993,
+      "hit@1": 1.0,
+      "top": [
+        "sigma:a49fa4d5-11db-418c-8473-1e014a8dd462",
+        "sigma:646ea171-dded-4578-8a4d-65e9822892e3",
+        "sigma:c3e76af5-4ce0-4a14-9c9a-25ceb8fda182"
+      ]
+    },
+    {
+      "mode": "bm25",
+      "query": "disable windows defender real time protection",
+      "collection": "sigma_rules",
+      "kind": "semantic",
+      "recall@5": 1.0,
+      "mrr@10": 1.0,
+      "ndcg@10": 1.0,
+      "hit@1": 1.0,
+      "top": [
+        "sigma:49e5bc24-8b86-49f1-b743-535f332c2856",
+        "sigma:b28e58e4-2a72-4fae-bdee-0fbe904db642",
+        "sigma:dd80db93-6ec2-4f4c-a017-ad40da6ffe81"
+      ]
+    },
+    {
+      "mode": "bm25",
+      "query": "suspicious sshd error messages exploitation",
+      "collection": "sigma_rules",
+      "kind": "semantic",
+      "recall@5": 1.0,
+      "mrr@10": 1.0,
+      "ndcg@10": 0.922,
+      "hit@1": 1.0,
+      "top": [
+        "sigma:e76b413a-83d0-4b94-8e4c-85db4a5b8bdc",
+        "sigma:4c9d903d-4939-4094-ade0-3cb748f4d7da",
+        "sigma:8b244735-5833-4517-a45b-28d8c63924c0"
+      ]
+    },
+    {
+      "mode": "bm25",
+      "query": "crontab modification persistence linux",
+      "collection": "sigma_rules",
+      "kind": "semantic",
+      "recall@5": 1.0,
+      "mrr@10": 1.0,
+      "ndcg@10": 0.871,
+      "hit@1": 1.0,
+      "top": [
+        "sigma:af202fd3-7bff-4212-a25a-fb34606cfcbe",
+        "sigma:403ed92c-b7ec-4edd-9947-5b535ee12d46",
+        "sigma:6b14bac8-3e3a-4324-8109-42f0546a347f"
+      ]
+    },
+    {
+      "mode": "bm25",
+      "query": "ssh brute force followed by successful login",
+      "collection": "detection_guides",
+      "kind": "semantic",
+      "recall@5": 1.0,
+      "mrr@10": 1.0,
+      "ndcg@10": 1.0,
+      "hit@1": 1.0,
+      "top": [
+        "elastic:f5898b1e-3071-4597-b066-43d298c7b415",
+        "elastic:8cb84371-d053-4f4f-bce0-c74990e28f28",
+        "elastic:ace1e989-a541-44df-93a8-a8b0591b63c0"
+      ]
+    },
+    {
+      "mode": "bm25",
+      "query": "lsass access by unusual process",
+      "collection": "detection_guides",
+      "kind": "semantic",
+      "recall@5": 1.0,
+      "mrr@10": 1.0,
+      "ndcg@10": 1.0,
+      "hit@1": 1.0,
+      "top": [
+        "elastic:02a4576a-7480-4284-9327-548a806b5e48",
+        "elastic:128468bf-cab1-4637-99ea-fdf3780a4609",
+        "splunk:detection:fb4c31b0-13e8-4155-8aa5-24de4b8d6717"
+      ]
+    },
+    {
+      "mode": "bm25",
+      "query": "scheduled task creation with schtasks",
+      "collection": "detection_guides",
+      "kind": "semantic",
+      "recall@5": 1.0,
+      "mrr@10": 1.0,
+      "ndcg@10": 0.989,
+      "hit@1": 1.0,
+      "top": [
+        "splunk:detection:7e03b682-3965-4598-8e91-a60a40a3f7e4",
+        "elastic:afcce5ad-65de-4ed2-8516-5e093d3ac99a",
+        "splunk:detection:2f15e1a4-0fc2-49dd-919e-cbbe60699218"
+      ]
+    },
+    {
+      "mode": "bm25",
+      "query": "file downloaded with wget or curl to tmp and executed",
+      "collection": "detection_guides",
+      "kind": "semantic",
+      "recall@5": 1.0,
+      "mrr@10": 1.0,
+      "ndcg@10": 1.0,
+      "hit@1": 1.0,
+      "top": [
+        "elastic:8b01751e-702d-5a27-b754-e2c6e020167f",
+        "elastic:a8b08d2d-6dfe-453f-87d1-11d5fc3ec746",
+        "elastic:d9af2479-ad13-4471-a312-f586517f1243"
+      ]
+    },
+    {
+      "mode": "bm25",
+      "query": "incident response roles and responsibilities",
+      "collection": "incident_response",
+      "kind": "semantic",
+      "recall@5": 1.0,
+      "mrr@10": 0.5,
+      "ndcg@10": 0.651,
+      "hit@1": 0.0,
+      "top": [
+        "nist:sp800-61r3:3.1#2",
+        "nist:sp800-61r3:2.2#0",
+        "nist:sp800-61r3:2#0"
+      ]
+    },
+    {
+      "mode": "bm25",
+      "query": "containment and eradication of incidents",
+      "collection": "incident_response",
+      "kind": "semantic",
+      "recall@5": 1.0,
+      "mrr@10": 1.0,
+      "ndcg@10": 1.0,
+      "hit@1": 1.0,
+      "top": [
+        "nist:sp800-61r3:3.2#8",
+        "playbook:ssh-brute-force#containment",
+        "playbook:alert-triage-methodology#eradication"
+      ]
+    },
+    {
+      "mode": "bm25",
+      "query": "lessons learned and improvement after an incident",
+      "collection": "incident_response",
+      "kind": "semantic",
+      "recall@5": 0.0,
+      "mrr@10": 0.125,
+      "ndcg@10": 0.315,
+      "hit@1": 0.0,
+      "top": [
+        "nist:sp800-61r3:2.1#1",
+        "nist:sp800-61r3:2.1#0",
+        "nist:sp800-61r3:3.1#3"
+      ]
+    },
+    {
+      "mode": "bm25",
+      "query": "ssh brute force block source ip lock compromised account",
+      "collection": "incident_response",
+      "kind": "semantic",
+      "recall@5": 1.0,
+      "mrr@10": 1.0,
+      "ndcg@10": 0.992,
+      "hit@1": 1.0,
+      "top": [
+        "playbook:ssh-brute-force#containment",
+        "playbook:ssh-brute-force#scope",
+        "playbook:ssh-brute-force#triage"
+      ]
+    },
+    {
+      "mode": "bm25",
+      "query": "decode base64 powershell command and check parent process",
+      "collection": "incident_response",
+      "kind": "semantic",
+      "recall@5": 1.0,
+      "mrr@10": 1.0,
+      "ndcg@10": 0.956,
+      "hit@1": 1.0,
+      "top": [
+        "playbook:malicious-powershell#triage",
+        "playbook:malicious-powershell#evidence",
+        "playbook:malicious-powershell#investigation"
+      ]
+    },
+    {
+      "mode": "dense",
+      "query": "sshd brute force non existent user",
+      "collection": "wazuh_rules",
+      "kind": "semantic",
+      "recall@5": 1.0,
+      "mrr@10": 1.0,
+      "ndcg@10": 1.0,
+      "hit@1": 1.0,
+      "top": [
+        "wazuh:rule:5712",
+        "wazuh:rule:5710",
+        "wazuh:rule:5763"
+      ]
+    },
+    {
+      "mode": "dense",
+      "query": "multiple failed ssh logins from the same source address",
+      "collection": "wazuh_rules",
+      "kind": "semantic",
+      "recall@5": 1.0,
+      "mrr@10": 0.5,
+      "ndcg@10": 0.753,
+      "hit@1": 0.0,
+      "top": [
+        "wazuh:rule:3651",
+        "wazuh:rule:5720",
+        "wazuh:rule:81615"
+      ]
+    },
+    {
+      "mode": "dense",
+      "query": "5715",
+      "collection": "wazuh_rules",
+      "kind": "exact",
+      "recall@5": 0.0,
+      "mrr@10": 0.0,
+      "ndcg@10": 0.0,
+      "hit@1": 0.0,
+      "top": [
+        "wazuh:rule:87403",
+        "wazuh:rule:87413",
+        "wazuh:rule:87412"
+      ]
+    },
+    {
+      "mode": "dense",
+      "query": "rule 92900 lsass",
+      "collection": "wazuh_rules",
+      "kind": "exact",
+      "recall@5": 1.0,
+      "mrr@10": 1.0,
+      "ndcg@10": 1.0,
+      "hit@1": 1.0,
+      "top": [
+        "wazuh:rule:92900",
+        "wazuh:rule:92403",
+        "wazuh:rule:100220"
+      ]
+    },
+    {
+      "mode": "dense",
+      "query": "successful sudo to root",
+      "collection": "wazuh_rules",
+      "kind": "semantic",
+      "recall@5": 1.0,
+      "mrr@10": 1.0,
+      "ndcg@10": 0.784,
+      "hit@1": 1.0,
+      "top": [
+        "wazuh:rule:5402",
+        "wazuh:rule:5407",
+        "wazuh:rule:5400"
+      ]
+    },
+    {
+      "mode": "dense",
+      "query": "new user added to the system",
+      "collection": "wazuh_rules",
+      "kind": "semantic",
+      "recall@5": 1.0,
+      "mrr@10": 1.0,
+      "ndcg@10": 1.0,
+      "hit@1": 1.0,
+      "top": [
+        "wazuh:rule:5902",
+        "wazuh:rule:5901",
+        "wazuh:rule:2960"
+      ]
+    },
+    {
+      "mode": "dense",
+      "query": "auditd command execution audit-wazuh-c",
+      "collection": "wazuh_rules",
+      "kind": "semantic",
+      "recall@5": 1.0,
+      "mrr@10": 1.0,
+      "ndcg@10": 0.807,
+      "hit@1": 1.0,
+      "top": [
+        "wazuh:rule:80792",
+        "wazuh:rule:80712",
+        "wazuh:rule:80713"
+      ]
+    },
+    {
+      "mode": "dense",
+      "query": "lsass process accessed with read permissions credential dumping",
+      "collection": "wazuh_rules",
+      "kind": "semantic",
+      "recall@5": 1.0,
+      "mrr@10": 1.0,
+      "ndcg@10": 0.92,
+      "hit@1": 1.0,
+      "top": [
+        "wazuh:rule:92900",
+        "wazuh:rule:92403",
+        "wazuh:rule:100220"
+      ]
+    },
+    {
+      "mode": "dense",
+      "query": "powershell launched with an encoded command",
+      "collection": "wazuh_rules",
+      "kind": "semantic",
+      "recall@5": 1.0,
+      "mrr@10": 1.0,
+      "ndcg@10": 1.0,
+      "hit@1": 1.0,
+      "top": [
+        "wazuh:rule:92057",
+        "wazuh:rule:100200",
+        "wazuh:rule:91809"
+      ]
+    },
+    {
+      "mode": "dense",
+      "query": "pkexec privilege escalation CVE-2021-4034",
+      "collection": "wazuh_rules",
+      "kind": "exact",
+      "recall@5": 1.0,
+      "mrr@10": 1.0,
+      "ndcg@10": 1.0,
+      "hit@1": 1.0,
+      "top": [
+        "wazuh:rule:100242",
+        "wazuh:rule:92920",
+        "wazuh:rule:92223"
+      ]
+    },
+    {
+      "mode": "dense",
+      "query": "scheduled task was created",
+      "collection": "wazuh_rules",
+      "kind": "semantic",
+      "recall@5": 1.0,
+      "mrr@10": 1.0,
+      "ndcg@10": 0.807,
+      "hit@1": 1.0,
+      "top": [
+        "wazuh:rule:60228",
+        "wazuh:rule:67014",
+        "wazuh:rule:67015"
+      ]
+    },
+    {
+      "mode": "dense",
+      "query": "T1003.001",
+      "collection": "mitre_attack",
+      "kind": "exact",
+      "recall@5": 0.0,
+      "mrr@10": 0.0,
+      "ndcg@10": 0.0,
+      "hit@1": 0.0,
+      "top": [
+        "mitre:campaign:C0032",
+        "mitre:campaign:C0030",
+        "mitre:software:S1086"
+      ]
+    },
+    {
+      "mode": "dense",
+      "query": "dumping credentials from lsass process memory",
+      "collection": "mitre_attack",
+      "kind": "semantic",
+      "recall@5": 1.0,
+      "mrr@10": 1.0,
+      "ndcg@10": 1.0,
+      "hit@1": 1.0,
+      "top": [
+        "mitre:technique:T1003.001",
+        "mitre:technique:T1003",
+        "mitre:technique:T1003.004"
+      ]
+    },
+    {
+      "mode": "dense",
+      "query": "adversaries abuse cron to schedule recurring execution of malicious code",
+      "collection": "mitre_attack",
+      "kind": "semantic",
+      "recall@5": 1.0,
+      "mrr@10": 0.5,
+      "ndcg@10": 0.631,
+      "hit@1": 0.0,
+      "top": [
+        "mitre:technique:T1053",
+        "mitre:technique:T1053.003",
+        "mitre:technique:T1053.007"
+      ]
+    },
+    {
+      "mode": "dense",
+      "query": "requesting kerberos service tickets to crack offline",
+      "collection": "mitre_attack",
+      "kind": "semantic",
+      "recall@5": 1.0,
+      "mrr@10": 1.0,
+      "ndcg@10": 1.0,
+      "hit@1": 1.0,
+      "top": [
+        "mitre:technique:T1558.003",
+        "mitre:technique:T1558",
+        "mitre:technique:T1558.002"
+      ]
+    },
+    {
+      "mode": "dense",
+      "query": "pass the hash lateral movement with ntlm hashes",
+      "collection": "mitre_attack",
+      "kind": "semantic",
+      "recall@5": 1.0,
+      "mrr@10": 1.0,
+      "ndcg@10": 1.0,
+      "hit@1": 1.0,
+      "top": [
+        "mitre:technique:T1550.002",
+        "mitre:software:S0122",
+        "mitre:technique:T1550.003"
+      ]
+    },
+    {
+      "mode": "dense",
+      "query": "encrypting files on the victim to extort a ransom",
+      "collection": "mitre_attack",
+      "kind": "semantic",
+      "recall@5": 1.0,
+      "mrr@10": 1.0,
+      "ndcg@10": 1.0,
+      "hit@1": 1.0,
+      "top": [
+        "mitre:technique:T1486",
+        "mitre:software:S1205",
+        "mitre:technique:T1027.013"
+      ]
+    },
+    {
+      "mode": "dense",
+      "query": "web shell installed on an internet facing server",
+      "collection": "mitre_attack",
+      "kind": "semantic",
+      "recall@5": 1.0,
+      "mrr@10": 1.0,
+      "ndcg@10": 1.0,
+      "hit@1": 1.0,
+      "top": [
+        "mitre:technique:T1505.003",
+        "mitre:technique:T1059.004",
+        "mitre:software:S1189"
+      ]
+    },
+    {
+      "mode": "dense",
+      "query": "one password tried against many accounts",
+      "collection": "mitre_attack",
+      "kind": "semantic",
+      "recall@5": 1.0,
+      "mrr@10": 1.0,
+      "ndcg@10": 1.0,
+      "hit@1": 1.0,
+      "top": [
+        "mitre:technique:T1110.003",
+        "mitre:technique:T1110",
+        "mitre:technique:T1110.001"
+      ]
+    },
+    {
+      "mode": "dense",
+      "query": "command and control over dns queries",
+      "collection": "mitre_attack",
+      "kind": "semantic",
+      "recall@5": 1.0,
+      "mrr@10": 0.2,
+      "ndcg@10": 0.387,
+      "hit@1": 0.0,
+      "top": [
+        "mitre:technique:T1568.002",
+        "mitre:technique:T1568",
+        "mitre:technique:T1568.003"
+      ]
+    },
+    {
+      "mode": "dense",
+      "query": "registry run keys startup folder persistence",
+      "collection": "mitre_attack",
+      "kind": "semantic",
+      "recall@5": 1.0,
+      "mrr@10": 1.0,
+      "ndcg@10": 1.0,
+      "hit@1": 1.0,
+      "top": [
+        "mitre:technique:T1547.001",
+        "mitre:technique:T1037.005",
+        "mitre:technique:T1137.002"
+      ]
+    },
+    {
+      "mode": "dense",
+      "query": "powershell encoded command line",
+      "collection": "sigma_rules",
+      "kind": "semantic",
+      "recall@5": 1.0,
+      "mrr@10": 1.0,
+      "ndcg@10": 0.956,
+      "hit@1": 1.0,
+      "top": [
+        "sigma:cdf05894-89e7-4ead-b2b0-0a5f97a90f2f",
+        "sigma:f26c6093-6f14-4b12-800f-0fcb46f5ffd0",
+        "sigma:ca2092a1-c273-4878-9b4b-0d60115bf5ea"
+      ]
+    },
+    {
+      "mode": "dense",
+      "query": "certutil urlcache download",
+      "collection": "sigma_rules",
+      "kind": "semantic",
+      "recall@5": 1.0,
+      "mrr@10": 1.0,
+      "ndcg@10": 0.982,
+      "hit@1": 1.0,
+      "top": [
+        "sigma:19b08b1c-861d-4e75-a1ef-ea0c1baf202b",
+        "sigma:13e6fe51-d478-4c7e-b0f2-6da9b400a829",
+        "sigma:42a5f1e7-9603-4f6d-97ae-3f37d130d794"
+      ]
+    },
+    {
+      "mode": "dense",
+      "query": "lsass memory dump with comsvcs minidump",
+      "collection": "sigma_rules",
+      "kind": "semantic",
+      "recall@5": 1.0,
+      "mrr@10": 1.0,
+      "ndcg@10": 0.977,
+      "hit@1": 1.0,
+      "top": [
+        "sigma:a49fa4d5-11db-418c-8473-1e014a8dd462",
+        "sigma:5afee48e-67dd-4e03-a783-f74259dcf998",
+        "sigma:a5a2d357-1ab8-4675-a967-ef9990a59391"
+      ]
+    },
+    {
+      "mode": "dense",
+      "query": "disable windows defender real time protection",
+      "collection": "sigma_rules",
+      "kind": "semantic",
+      "recall@5": 1.0,
+      "mrr@10": 1.0,
+      "ndcg@10": 0.997,
+      "hit@1": 1.0,
+      "top": [
+        "sigma:b28e58e4-2a72-4fae-bdee-0fbe904db642",
+        "sigma:a7ee1722-c3c5-aeff-3212-c777e4733217",
+        "sigma:da92713f-ca2d-4fab-8320-098013d3f43a"
+      ]
+    },
+    {
+      "mode": "dense",
+      "query": "suspicious sshd error messages exploitation",
+      "collection": "sigma_rules",
+      "kind": "semantic",
+      "recall@5": 1.0,
+      "mrr@10": 1.0,
+      "ndcg@10": 1.0,
+      "hit@1": 1.0,
+      "top": [
+        "sigma:4c9d903d-4939-4094-ade0-3cb748f4d7da",
+        "sigma:e76b413a-83d0-4b94-8e4c-85db4a5b8bdc",
+        "sigma:9aa27839-e8ba-4d7a-ac1a-746c22c3d1e5"
+      ]
+    },
+    {
+      "mode": "dense",
+      "query": "crontab modification persistence linux",
+      "collection": "sigma_rules",
+      "kind": "semantic",
+      "recall@5": 1.0,
+      "mrr@10": 1.0,
+      "ndcg@10": 0.839,
+      "hit@1": 1.0,
+      "top": [
+        "sigma:af202fd3-7bff-4212-a25a-fb34606cfcbe",
+        "sigma:0c9b3bda-41a6-4442-9345-356ae86343dc",
+        "sigma:a94cdd87-6c54-4678-a6cc-2814ffe5a13d"
+      ]
+    },
+    {
+      "mode": "dense",
+      "query": "ssh brute force followed by successful login",
+      "collection": "detection_guides",
+      "kind": "semantic",
+      "recall@5": 1.0,
+      "mrr@10": 1.0,
+      "ndcg@10": 0.977,
+      "hit@1": 1.0,
+      "top": [
+        "elastic:8cb84371-d053-4f4f-bce0-c74990e28f28",
+        "elastic:1c27fa22-7727-4dd3-81c0-de6da5555feb",
+        "elastic:fa210b61-b627-4e5e-86f4-17e8270656ab"
+      ]
+    },
+    {
+      "mode": "dense",
+      "query": "lsass access by unusual process",
+      "collection": "detection_guides",
+      "kind": "semantic",
+      "recall@5": 1.0,
+      "mrr@10": 1.0,
+      "ndcg@10": 1.0,
+      "hit@1": 1.0,
+      "top": [
+        "elastic:128468bf-cab1-4637-99ea-fdf3780a4609",
+        "elastic:ff4599cb-409f-4910-a239-52e4e6f532ff",
+        "elastic:02a4576a-7480-4284-9327-548a806b5e48"
+      ]
+    },
+    {
+      "mode": "dense",
+      "query": "scheduled task creation with schtasks",
+      "collection": "detection_guides",
+      "kind": "semantic",
+      "recall@5": 1.0,
+      "mrr@10": 1.0,
+      "ndcg@10": 0.984,
+      "hit@1": 1.0,
+      "top": [
+        "splunk:detection:7e03b682-3965-4598-8e91-a60a40a3f7e4",
+        "splunk:detection:95cf4608-4302-11ec-8194-3e22fbd008af",
+        "splunk:detection:bb37061e-af1f-11eb-a159-acde48001122"
+      ]
+    },
+    {
+      "mode": "dense",
+      "query": "file downloaded with wget or curl to tmp and executed",
+      "collection": "detection_guides",
+      "kind": "semantic",
+      "recall@5": 1.0,
+      "mrr@10": 1.0,
+      "ndcg@10": 1.0,
+      "hit@1": 1.0,
+      "top": [
+        "elastic:8b01751e-702d-5a27-b754-e2c6e020167f",
+        "elastic:36755b43-a1f9-4f2c-9b61-6b240dd0e164",
+        "elastic:a8b08d2d-6dfe-453f-87d1-11d5fc3ec746"
+      ]
+    },
+    {
+      "mode": "dense",
+      "query": "incident response roles and responsibilities",
+      "collection": "incident_response",
+      "kind": "semantic",
+      "recall@5": 1.0,
+      "mrr@10": 1.0,
+      "ndcg@10": 1.0,
+      "hit@1": 1.0,
+      "top": [
+        "nist:sp800-61r3:2.2#0",
+        "nist:sp800-61r3:2.2#1",
+        "nist:sp800-61r3:3.2#4"
+      ]
+    },
+    {
+      "mode": "dense",
+      "query": "containment and eradication of incidents",
+      "collection": "incident_response",
+      "kind": "semantic",
+      "recall@5": 1.0,
+      "mrr@10": 1.0,
+      "ndcg@10": 0.927,
+      "hit@1": 1.0,
+      "top": [
+        "nist:sp800-61r3:3.2#8",
+        "playbook:alert-triage-methodology#eradication",
+        "nist:sp800-61r3:executive-summary#0"
+      ]
+    },
+    {
+      "mode": "dense",
+      "query": "lessons learned and improvement after an incident",
+      "collection": "incident_response",
+      "kind": "semantic",
+      "recall@5": 1.0,
+      "mrr@10": 1.0,
+      "ndcg@10": 1.0,
+      "hit@1": 1.0,
+      "top": [
+        "nist:sp800-61r3:3.1#7",
+        "playbook:alert-triage-methodology#eradication",
+        "nist:sp800-61r3:3.2#5"
+      ]
+    },
+    {
+      "mode": "dense",
+      "query": "ssh brute force block source ip lock compromised account",
+      "collection": "incident_response",
+      "kind": "semantic",
+      "recall@5": 1.0,
+      "mrr@10": 1.0,
+      "ndcg@10": 1.0,
+      "hit@1": 1.0,
+      "top": [
+        "playbook:ssh-brute-force#triage",
+        "playbook:ssh-brute-force#scope",
+        "playbook:ssh-brute-force#investigation"
+      ]
+    },
+    {
+      "mode": "dense",
+      "query": "decode base64 powershell command and check parent process",
+      "collection": "incident_response",
+      "kind": "semantic",
+      "recall@5": 1.0,
+      "mrr@10": 1.0,
+      "ndcg@10": 1.0,
+      "hit@1": 1.0,
+      "top": [
+        "playbook:malicious-powershell#triage",
+        "playbook:malicious-powershell#false_positives",
+        "playbook:malicious-powershell#investigation"
+      ]
+    },
+    {
+      "mode": "hybrid_rrf",
+      "query": "sshd brute force non existent user",
+      "collection": "wazuh_rules",
+      "kind": "semantic",
+      "recall@5": 1.0,
+      "mrr@10": 1.0,
+      "ndcg@10": 1.0,
+      "hit@1": 1.0,
+      "top": [
+        "wazuh:rule:5712",
+        "wazuh:rule:5710",
+        "wazuh:rule:5763"
+      ]
+    },
+    {
+      "mode": "hybrid_rrf",
+      "query": "multiple failed ssh logins from the same source address",
+      "collection": "wazuh_rules",
+      "kind": "semantic",
+      "recall@5": 1.0,
+      "mrr@10": 0.333,
+      "ndcg@10": 0.615,
+      "hit@1": 0.0,
+      "top": [
+        "wazuh:rule:3651",
+        "wazuh:rule:11253",
+        "wazuh:rule:81607"
+      ]
+    },
+    {
+      "mode": "hybrid_rrf",
+      "query": "5715",
+      "collection": "wazuh_rules",
+      "kind": "exact",
+      "recall@5": 1.0,
+      "mrr@10": 1.0,
+      "ndcg@10": 1.0,
+      "hit@1": 1.0,
+      "top": [
+        "wazuh:rule:5715",
+        "wazuh:rule:87403",
+        "wazuh:rule:99903"
+      ]
+    },
+    {
+      "mode": "hybrid_rrf",
+      "query": "rule 92900 lsass",
+      "collection": "wazuh_rules",
+      "kind": "exact",
+      "recall@5": 1.0,
+      "mrr@10": 1.0,
+      "ndcg@10": 1.0,
+      "hit@1": 1.0,
+      "top": [
+        "wazuh:rule:92900",
+        "wazuh:rule:184698",
+        "wazuh:rule:184696"
+      ]
+    },
+    {
+      "mode": "hybrid_rrf",
+      "query": "successful sudo to root",
+      "collection": "wazuh_rules",
+      "kind": "semantic",
+      "recall@5": 1.0,
+      "mrr@10": 1.0,
+      "ndcg@10": 0.818,
+      "hit@1": 1.0,
+      "top": [
+        "wazuh:rule:5402",
+        "wazuh:rule:5400",
+        "wazuh:rule:5407"
+      ]
+    },
+    {
+      "mode": "hybrid_rrf",
+      "query": "new user added to the system",
+      "collection": "wazuh_rules",
+      "kind": "semantic",
+      "recall@5": 1.0,
+      "mrr@10": 1.0,
+      "ndcg@10": 1.0,
+      "hit@1": 1.0,
+      "top": [
+        "wazuh:rule:5902",
+        "wazuh:rule:5901",
+        "wazuh:rule:2960"
+      ]
+    },
+    {
+      "mode": "hybrid_rrf",
+      "query": "auditd command execution audit-wazuh-c",
+      "collection": "wazuh_rules",
+      "kind": "semantic",
+      "recall@5": 1.0,
+      "mrr@10": 0.25,
+      "ndcg@10": 0.441,
+      "hit@1": 0.0,
+      "top": [
+        "wazuh:rule:80712",
+        "wazuh:rule:80700",
+        "wazuh:rule:80713"
+      ]
+    },
+    {
+      "mode": "hybrid_rrf",
+      "query": "lsass process accessed with read permissions credential dumping",
+      "collection": "wazuh_rules",
+      "kind": "semantic",
+      "recall@5": 1.0,
+      "mrr@10": 1.0,
+      "ndcg@10": 0.877,
+      "hit@1": 1.0,
+      "top": [
+        "wazuh:rule:92900",
+        "wazuh:rule:92403",
+        "wazuh:rule:61627"
+      ]
+    },
+    {
+      "mode": "hybrid_rrf",
+      "query": "powershell launched with an encoded command",
+      "collection": "wazuh_rules",
+      "kind": "semantic",
+      "recall@5": 1.0,
+      "mrr@10": 1.0,
+      "ndcg@10": 0.79,
+      "hit@1": 1.0,
+      "top": [
+        "wazuh:rule:92057",
+        "wazuh:rule:92071",
+        "wazuh:rule:91828"
+      ]
+    },
+    {
+      "mode": "hybrid_rrf",
+      "query": "pkexec privilege escalation CVE-2021-4034",
+      "collection": "wazuh_rules",
+      "kind": "exact",
+      "recall@5": 1.0,
+      "mrr@10": 1.0,
+      "ndcg@10": 1.0,
+      "hit@1": 1.0,
+      "top": [
+        "wazuh:rule:100242",
+        "wazuh:rule:40501",
+        "wazuh:rule:91005"
+      ]
+    },
+    {
+      "mode": "hybrid_rrf",
+      "query": "scheduled task was created",
+      "collection": "wazuh_rules",
+      "kind": "semantic",
+      "recall@5": 1.0,
+      "mrr@10": 1.0,
+      "ndcg@10": 0.818,
+      "hit@1": 1.0,
+      "top": [
+        "wazuh:rule:60228",
+        "wazuh:rule:67014",
+        "wazuh:rule:67016"
+      ]
+    },
+    {
+      "mode": "hybrid_rrf",
+      "query": "T1003.001",
+      "collection": "mitre_attack",
+      "kind": "exact",
+      "recall@5": 1.0,
+      "mrr@10": 1.0,
+      "ndcg@10": 1.0,
+      "hit@1": 1.0,
+      "top": [
+        "mitre:technique:T1003.001",
+        "mitre:software:S0002",
+        "mitre:campaign:C0030"
+      ]
+    },
+    {
+      "mode": "hybrid_rrf",
+      "query": "dumping credentials from lsass process memory",
+      "collection": "mitre_attack",
+      "kind": "semantic",
+      "recall@5": 1.0,
+      "mrr@10": 0.5,
+      "ndcg@10": 0.631,
+      "hit@1": 0.0,
+      "top": [
+        "mitre:technique:T1003",
+        "mitre:technique:T1003.001",
+        "mitre:software:S0005"
+      ]
+    },
+    {
+      "mode": "hybrid_rrf",
+      "query": "adversaries abuse cron to schedule recurring execution of malicious code",
+      "collection": "mitre_attack",
+      "kind": "semantic",
+      "recall@5": 1.0,
+      "mrr@10": 1.0,
+      "ndcg@10": 1.0,
+      "hit@1": 1.0,
+      "top": [
+        "mitre:technique:T1053.003",
+        "mitre:technique:T1053",
+        "mitre:technique:T1053.007"
+      ]
+    },
+    {
+      "mode": "hybrid_rrf",
+      "query": "requesting kerberos service tickets to crack offline",
+      "collection": "mitre_attack",
+      "kind": "semantic",
+      "recall@5": 1.0,
+      "mrr@10": 1.0,
+      "ndcg@10": 1.0,
+      "hit@1": 1.0,
+      "top": [
+        "mitre:technique:T1558.003",
+        "mitre:technique:T1558",
+        "mitre:technique:T1558.002"
+      ]
+    },
+    {
+      "mode": "hybrid_rrf",
+      "query": "pass the hash lateral movement with ntlm hashes",
+      "collection": "mitre_attack",
+      "kind": "semantic",
+      "recall@5": 1.0,
+      "mrr@10": 1.0,
+      "ndcg@10": 1.0,
+      "hit@1": 1.0,
+      "top": [
+        "mitre:technique:T1550.002",
+        "mitre:technique:T1550.003",
+        "mitre:software:S0122"
+      ]
+    },
+    {
+      "mode": "hybrid_rrf",
+      "query": "encrypting files on the victim to extort a ransom",
+      "collection": "mitre_attack",
+      "kind": "semantic",
+      "recall@5": 1.0,
+      "mrr@10": 1.0,
+      "ndcg@10": 1.0,
+      "hit@1": 1.0,
+      "top": [
+        "mitre:technique:T1486",
+        "mitre:technique:T1027.013",
+        "mitre:software:S1205"
+      ]
+    },
+    {
+      "mode": "hybrid_rrf",
+      "query": "web shell installed on an internet facing server",
+      "collection": "mitre_attack",
+      "kind": "semantic",
+      "recall@5": 1.0,
+      "mrr@10": 0.5,
+      "ndcg@10": 0.631,
+      "hit@1": 0.0,
+      "top": [
+        "mitre:technique:T1505.004",
+        "mitre:technique:T1505.003",
+        "mitre:technique:T1190"
+      ]
+    },
+    {
+      "mode": "hybrid_rrf",
+      "query": "one password tried against many accounts",
+      "collection": "mitre_attack",
+      "kind": "semantic",
+      "recall@5": 1.0,
+      "mrr@10": 1.0,
+      "ndcg@10": 1.0,
+      "hit@1": 1.0,
+      "top": [
+        "mitre:technique:T1110.003",
+        "mitre:technique:T1110",
+        "mitre:technique:T1110.001"
+      ]
+    },
+    {
+      "mode": "hybrid_rrf",
+      "query": "command and control over dns queries",
+      "collection": "mitre_attack",
+      "kind": "semantic",
+      "recall@5": 1.0,
+      "mrr@10": 0.5,
+      "ndcg@10": 0.631,
+      "hit@1": 0.0,
+      "top": [
+        "mitre:technique:T1568.002",
+        "mitre:technique:T1071.004",
+        "mitre:technique:T1568.003"
+      ]
+    },
+    {
+      "mode": "hybrid_rrf",
+      "query": "registry run keys startup folder persistence",
+      "collection": "mitre_attack",
+      "kind": "semantic",
+      "recall@5": 1.0,
+      "mrr@10": 1.0,
+      "ndcg@10": 1.0,
+      "hit@1": 1.0,
+      "top": [
+        "mitre:technique:T1547.001",
+        "mitre:technique:T1037.005",
+        "mitre:technique:T1037"
+      ]
+    },
+    {
+      "mode": "hybrid_rrf",
+      "query": "powershell encoded command line",
+      "collection": "sigma_rules",
+      "kind": "semantic",
+      "recall@5": 1.0,
+      "mrr@10": 1.0,
+      "ndcg@10": 1.0,
+      "hit@1": 1.0,
+      "top": [
+        "sigma:ca2092a1-c273-4878-9b4b-0d60115bf5ea",
+        "sigma:b9d9cc83-380b-4ba3-8d8f-60c0e7e2930c",
+        "sigma:f26c6093-6f14-4b12-800f-0fcb46f5ffd0"
+      ]
+    },
+    {
+      "mode": "hybrid_rrf",
+      "query": "certutil urlcache download",
+      "collection": "sigma_rules",
+      "kind": "semantic",
+      "recall@5": 1.0,
+      "mrr@10": 1.0,
+      "ndcg@10": 0.997,
+      "hit@1": 1.0,
+      "top": [
+        "sigma:19b08b1c-861d-4e75-a1ef-ea0c1baf202b",
+        "sigma:13e6fe51-d478-4c7e-b0f2-6da9b400a829",
+        "sigma:42a5f1e7-9603-4f6d-97ae-3f37d130d794"
+      ]
+    },
+    {
+      "mode": "hybrid_rrf",
+      "query": "lsass memory dump with comsvcs minidump",
+      "collection": "sigma_rules",
+      "kind": "semantic",
+      "recall@5": 1.0,
+      "mrr@10": 1.0,
+      "ndcg@10": 0.99,
+      "hit@1": 1.0,
+      "top": [
+        "sigma:a49fa4d5-11db-418c-8473-1e014a8dd462",
+        "sigma:5afee48e-67dd-4e03-a783-f74259dcf998",
+        "sigma:a5a2d357-1ab8-4675-a967-ef9990a59391"
+      ]
+    },
+    {
+      "mode": "hybrid_rrf",
+      "query": "disable windows defender real time protection",
+      "collection": "sigma_rules",
+      "kind": "semantic",
+      "recall@5": 1.0,
+      "mrr@10": 1.0,
+      "ndcg@10": 1.0,
+      "hit@1": 1.0,
+      "top": [
+        "sigma:b28e58e4-2a72-4fae-bdee-0fbe904db642",
+        "sigma:49e5bc24-8b86-49f1-b743-535f332c2856",
+        "sigma:dd80db93-6ec2-4f4c-a017-ad40da6ffe81"
+      ]
+    },
+    {
+      "mode": "hybrid_rrf",
+      "query": "suspicious sshd error messages exploitation",
+      "collection": "sigma_rules",
+      "kind": "semantic",
+      "recall@5": 1.0,
+      "mrr@10": 1.0,
+      "ndcg@10": 0.967,
+      "hit@1": 1.0,
+      "top": [
+        "sigma:4c9d903d-4939-4094-ade0-3cb748f4d7da",
+        "sigma:e76b413a-83d0-4b94-8e4c-85db4a5b8bdc",
+        "sigma:8b244735-5833-4517-a45b-28d8c63924c0"
+      ]
+    },
+    {
+      "mode": "hybrid_rrf",
+      "query": "crontab modification persistence linux",
+      "collection": "sigma_rules",
+      "kind": "semantic",
+      "recall@5": 1.0,
+      "mrr@10": 1.0,
+      "ndcg@10": 0.922,
+      "hit@1": 1.0,
+      "top": [
+        "sigma:af202fd3-7bff-4212-a25a-fb34606cfcbe",
+        "sigma:6b14bac8-3e3a-4324-8109-42f0546a347f",
+        "sigma:403ed92c-b7ec-4edd-9947-5b535ee12d46"
+      ]
+    },
+    {
+      "mode": "hybrid_rrf",
+      "query": "ssh brute force followed by successful login",
+      "collection": "detection_guides",
+      "kind": "semantic",
+      "recall@5": 1.0,
+      "mrr@10": 1.0,
+      "ndcg@10": 0.993,
+      "hit@1": 1.0,
+      "top": [
+        "elastic:8cb84371-d053-4f4f-bce0-c74990e28f28",
+        "elastic:f5898b1e-3071-4597-b066-43d298c7b415",
+        "elastic:1c27fa22-7727-4dd3-81c0-de6da5555feb"
+      ]
+    },
+    {
+      "mode": "hybrid_rrf",
+      "query": "lsass access by unusual process",
+      "collection": "detection_guides",
+      "kind": "semantic",
+      "recall@5": 1.0,
+      "mrr@10": 1.0,
+      "ndcg@10": 1.0,
+      "hit@1": 1.0,
+      "top": [
+        "elastic:128468bf-cab1-4637-99ea-fdf3780a4609",
+        "elastic:02a4576a-7480-4284-9327-548a806b5e48",
+        "elastic:7ba58110-ae13-439b-8192-357b0fcfa9d7"
+      ]
+    },
+    {
+      "mode": "hybrid_rrf",
+      "query": "scheduled task creation with schtasks",
+      "collection": "detection_guides",
+      "kind": "semantic",
+      "recall@5": 1.0,
+      "mrr@10": 1.0,
+      "ndcg@10": 0.994,
+      "hit@1": 1.0,
+      "top": [
+        "splunk:detection:7e03b682-3965-4598-8e91-a60a40a3f7e4",
+        "elastic:afcce5ad-65de-4ed2-8516-5e093d3ac99a",
+        "splunk:detection:95cf4608-4302-11ec-8194-3e22fbd008af"
+      ]
+    },
+    {
+      "mode": "hybrid_rrf",
+      "query": "file downloaded with wget or curl to tmp and executed",
+      "collection": "detection_guides",
+      "kind": "semantic",
+      "recall@5": 1.0,
+      "mrr@10": 1.0,
+      "ndcg@10": 0.997,
+      "hit@1": 1.0,
+      "top": [
+        "elastic:8b01751e-702d-5a27-b754-e2c6e020167f",
+        "elastic:a8b08d2d-6dfe-453f-87d1-11d5fc3ec746",
+        "elastic:36755b43-a1f9-4f2c-9b61-6b240dd0e164"
+      ]
+    },
+    {
+      "mode": "hybrid_rrf",
+      "query": "incident response roles and responsibilities",
+      "collection": "incident_response",
+      "kind": "semantic",
+      "recall@5": 1.0,
+      "mrr@10": 1.0,
+      "ndcg@10": 1.0,
+      "hit@1": 1.0,
+      "top": [
+        "nist:sp800-61r3:2.2#0",
+        "nist:sp800-61r3:2.2#1",
+        "nist:sp800-61r3:2#0"
+      ]
+    },
+    {
+      "mode": "hybrid_rrf",
+      "query": "containment and eradication of incidents",
+      "collection": "incident_response",
+      "kind": "semantic",
+      "recall@5": 1.0,
+      "mrr@10": 1.0,
+      "ndcg@10": 0.971,
+      "hit@1": 1.0,
+      "top": [
+        "nist:sp800-61r3:3.2#8",
+        "playbook:alert-triage-methodology#eradication",
+        "playbook:ssh-brute-force#containment"
+      ]
+    },
+    {
+      "mode": "hybrid_rrf",
+      "query": "lessons learned and improvement after an incident",
+      "collection": "incident_response",
+      "kind": "semantic",
+      "recall@5": 1.0,
+      "mrr@10": 0.5,
+      "ndcg@10": 0.631,
+      "hit@1": 0.0,
+      "top": [
+        "nist:sp800-61r3:2.1#0",
+        "nist:sp800-61r3:3.1#7",
+        "nist:sp800-61r3:3.1#0"
+      ]
+    },
+    {
+      "mode": "hybrid_rrf",
+      "query": "ssh brute force block source ip lock compromised account",
+      "collection": "incident_response",
+      "kind": "semantic",
+      "recall@5": 1.0,
+      "mrr@10": 1.0,
+      "ndcg@10": 1.0,
+      "hit@1": 1.0,
+      "top": [
+        "playbook:ssh-brute-force#triage",
+        "playbook:ssh-brute-force#scope",
+        "playbook:ssh-brute-force#containment"
+      ]
+    },
+    {
+      "mode": "hybrid_rrf",
+      "query": "decode base64 powershell command and check parent process",
+      "collection": "incident_response",
+      "kind": "semantic",
+      "recall@5": 1.0,
+      "mrr@10": 1.0,
+      "ndcg@10": 0.996,
+      "hit@1": 1.0,
+      "top": [
+        "playbook:malicious-powershell#triage",
+        "playbook:malicious-powershell#evidence",
+        "playbook:malicious-powershell#investigation"
+      ]
+    },
+    {
+      "mode": "hybrid_rrf_rerank",
+      "query": "sshd brute force non existent user",
+      "collection": "wazuh_rules",
+      "kind": "semantic",
+      "recall@5": 1.0,
+      "mrr@10": 1.0,
+      "ndcg@10": 1.0,
+      "hit@1": 1.0,
+      "top": [
+        "wazuh:rule:5712",
+        "wazuh:rule:5710",
+        "wazuh:rule:5758"
+      ]
+    },
+    {
+      "mode": "hybrid_rrf_rerank",
+      "query": "multiple failed ssh logins from the same source address",
+      "collection": "wazuh_rules",
+      "kind": "semantic",
+      "recall@5": 1.0,
+      "mrr@10": 0.5,
+      "ndcg@10": 0.655,
+      "hit@1": 0.0,
+      "top": [
+        "wazuh:rule:3651",
+        "wazuh:rule:81607",
+        "wazuh:rule:11253"
+      ]
+    },
+    {
+      "mode": "hybrid_rrf_rerank",
+      "query": "5715",
+      "collection": "wazuh_rules",
+      "kind": "exact",
+      "recall@5": 1.0,
+      "mrr@10": 1.0,
+      "ndcg@10": 1.0,
+      "hit@1": 1.0,
+      "top": [
+        "wazuh:rule:5715",
+        "wazuh:rule:99903",
+        "wazuh:rule:5758"
+      ]
+    },
+    {
+      "mode": "hybrid_rrf_rerank",
+      "query": "rule 92900 lsass",
+      "collection": "wazuh_rules",
+      "kind": "exact",
+      "recall@5": 1.0,
+      "mrr@10": 1.0,
+      "ndcg@10": 1.0,
+      "hit@1": 1.0,
+      "top": [
+        "wazuh:rule:92900",
+        "wazuh:rule:92403",
+        "wazuh:rule:100220"
+      ]
+    },
+    {
+      "mode": "hybrid_rrf_rerank",
+      "query": "successful sudo to root",
+      "collection": "wazuh_rules",
+      "kind": "semantic",
+      "recall@5": 1.0,
+      "mrr@10": 1.0,
+      "ndcg@10": 0.746,
+      "hit@1": 1.0,
+      "top": [
+        "wazuh:rule:5402",
+        "wazuh:rule:5400",
+        "wazuh:rule:5407"
+      ]
+    },
+    {
+      "mode": "hybrid_rrf_rerank",
+      "query": "new user added to the system",
+      "collection": "wazuh_rules",
+      "kind": "semantic",
+      "recall@5": 1.0,
+      "mrr@10": 1.0,
+      "ndcg@10": 1.0,
+      "hit@1": 1.0,
+      "top": [
+        "wazuh:rule:5902",
+        "wazuh:rule:5901",
+        "wazuh:rule:554"
+      ]
+    },
+    {
+      "mode": "hybrid_rrf_rerank",
+      "query": "auditd command execution audit-wazuh-c",
+      "collection": "wazuh_rules",
+      "kind": "semantic",
+      "recall@5": 1.0,
+      "mrr@10": 0.5,
+      "ndcg@10": 0.58,
+      "hit@1": 0.0,
+      "top": [
+        "wazuh:rule:80712",
+        "wazuh:rule:100241",
+        "wazuh:decoder:auditd-generic"
+      ]
+    },
+    {
+      "mode": "hybrid_rrf_rerank",
+      "query": "lsass process accessed with read permissions credential dumping",
+      "collection": "wazuh_rules",
+      "kind": "semantic",
+      "recall@5": 1.0,
+      "mrr@10": 1.0,
+      "ndcg@10": 0.92,
+      "hit@1": 1.0,
+      "top": [
+        "wazuh:rule:92900",
+        "wazuh:rule:92403",
+        "wazuh:rule:100220"
+      ]
+    },
+    {
+      "mode": "hybrid_rrf_rerank",
+      "query": "powershell launched with an encoded command",
+      "collection": "wazuh_rules",
+      "kind": "semantic",
+      "recall@5": 1.0,
+      "mrr@10": 1.0,
+      "ndcg@10": 0.832,
+      "hit@1": 1.0,
+      "top": [
+        "wazuh:rule:92057",
+        "wazuh:rule:92071",
+        "wazuh:rule:92059"
+      ]
+    },
+    {
+      "mode": "hybrid_rrf_rerank",
+      "query": "pkexec privilege escalation CVE-2021-4034",
+      "collection": "wazuh_rules",
+      "kind": "exact",
+      "recall@5": 1.0,
+      "mrr@10": 1.0,
+      "ndcg@10": 1.0,
+      "hit@1": 1.0,
+      "top": [
+        "wazuh:rule:100242",
+        "wazuh:rule:91005",
+        "wazuh:rule:80792"
+      ]
+    },
+    {
+      "mode": "hybrid_rrf_rerank",
+      "query": "scheduled task was created",
+      "collection": "wazuh_rules",
+      "kind": "semantic",
+      "recall@5": 1.0,
+      "mrr@10": 1.0,
+      "ndcg@10": 1.0,
+      "hit@1": 1.0,
+      "top": [
+        "wazuh:rule:60228",
+        "wazuh:rule:92154",
+        "wazuh:rule:92155"
+      ]
+    },
+    {
+      "mode": "hybrid_rrf_rerank",
+      "query": "T1003.001",
+      "collection": "mitre_attack",
+      "kind": "exact",
+      "recall@5": 1.0,
+      "mrr@10": 1.0,
+      "ndcg@10": 1.0,
+      "hit@1": 1.0,
+      "top": [
+        "mitre:technique:T1003.001",
+        "mitre:software:S0002",
+        "mitre:campaign:C0030"
+      ]
+    },
+    {
+      "mode": "hybrid_rrf_rerank",
+      "query": "dumping credentials from lsass process memory",
+      "collection": "mitre_attack",
+      "kind": "semantic",
+      "recall@5": 1.0,
+      "mrr@10": 0.5,
+      "ndcg@10": 0.631,
+      "hit@1": 0.0,
+      "top": [
+        "mitre:technique:T1003",
+        "mitre:technique:T1003.001",
+        "mitre:software:S0005"
+      ]
+    },
+    {
+      "mode": "hybrid_rrf_rerank",
+      "query": "adversaries abuse cron to schedule recurring execution of malicious code",
+      "collection": "mitre_attack",
+      "kind": "semantic",
+      "recall@5": 1.0,
+      "mrr@10": 1.0,
+      "ndcg@10": 1.0,
+      "hit@1": 1.0,
+      "top": [
+        "mitre:technique:T1053.003",
+        "mitre:technique:T1053",
+        "mitre:technique:T1053.007"
+      ]
+    },
+    {
+      "mode": "hybrid_rrf_rerank",
+      "query": "requesting kerberos service tickets to crack offline",
+      "collection": "mitre_attack",
+      "kind": "semantic",
+      "recall@5": 1.0,
+      "mrr@10": 0.5,
+      "ndcg@10": 0.631,
+      "hit@1": 0.0,
+      "top": [
+        "mitre:technique:T1558.004",
+        "mitre:technique:T1558.003",
+        "mitre:technique:T1558"
+      ]
+    },
+    {
+      "mode": "hybrid_rrf_rerank",
+      "query": "pass the hash lateral movement with ntlm hashes",
+      "collection": "mitre_attack",
+      "kind": "semantic",
+      "recall@5": 1.0,
+      "mrr@10": 1.0,
+      "ndcg@10": 1.0,
+      "hit@1": 1.0,
+      "top": [
+        "mitre:technique:T1550.002",
+        "mitre:technique:T1550.003",
+        "mitre:technique:T1550"
+      ]
+    },
+    {
+      "mode": "hybrid_rrf_rerank",
+      "query": "encrypting files on the victim to extort a ransom",
+      "collection": "mitre_attack",
+      "kind": "semantic",
+      "recall@5": 1.0,
+      "mrr@10": 1.0,
+      "ndcg@10": 1.0,
+      "hit@1": 1.0,
+      "top": [
+        "mitre:technique:T1486",
+        "mitre:technique:T1679",
+        "mitre:software:S0449"
+      ]
+    },
+    {
+      "mode": "hybrid_rrf_rerank",
+      "query": "web shell installed on an internet facing server",
+      "collection": "mitre_attack",
+      "kind": "semantic",
+      "recall@5": 1.0,
+      "mrr@10": 1.0,
+      "ndcg@10": 1.0,
+      "hit@1": 1.0,
+      "top": [
+        "mitre:technique:T1505.003",
+        "mitre:technique:T1190",
+        "mitre:technique:T1505.004"
+      ]
+    },
+    {
+      "mode": "hybrid_rrf_rerank",
+      "query": "one password tried against many accounts",
+      "collection": "mitre_attack",
+      "kind": "semantic",
+      "recall@5": 1.0,
+      "mrr@10": 1.0,
+      "ndcg@10": 1.0,
+      "hit@1": 1.0,
+      "top": [
+        "mitre:technique:T1110.003",
+        "mitre:technique:T1110.001",
+        "mitre:technique:T1110.004"
+      ]
+    },
+    {
+      "mode": "hybrid_rrf_rerank",
+      "query": "command and control over dns queries",
+      "collection": "mitre_attack",
+      "kind": "semantic",
+      "recall@5": 1.0,
+      "mrr@10": 0.5,
+      "ndcg@10": 0.631,
+      "hit@1": 0.0,
+      "top": [
+        "mitre:technique:T1568.003",
+        "mitre:technique:T1071.004",
+        "mitre:technique:T1583.002"
+      ]
+    },
+    {
+      "mode": "hybrid_rrf_rerank",
+      "query": "registry run keys startup folder persistence",
+      "collection": "mitre_attack",
+      "kind": "semantic",
+      "recall@5": 1.0,
+      "mrr@10": 1.0,
+      "ndcg@10": 1.0,
+      "hit@1": 1.0,
+      "top": [
+        "mitre:technique:T1547.001",
+        "mitre:software:S1041",
+        "mitre:software:S0500"
+      ]
+    },
+    {
+      "mode": "hybrid_rrf_rerank",
+      "query": "powershell encoded command line",
+      "collection": "sigma_rules",
+      "kind": "semantic",
+      "recall@5": 1.0,
+      "mrr@10": 1.0,
+      "ndcg@10": 1.0,
+      "hit@1": 1.0,
+      "top": [
+        "sigma:ca2092a1-c273-4878-9b4b-0d60115bf5ea",
+        "sigma:b9d9cc83-380b-4ba3-8d8f-60c0e7e2930c",
+        "sigma:f26c6093-6f14-4b12-800f-0fcb46f5ffd0"
+      ]
+    },
+    {
+      "mode": "hybrid_rrf_rerank",
+      "query": "certutil urlcache download",
+      "collection": "sigma_rules",
+      "kind": "semantic",
+      "recall@5": 1.0,
+      "mrr@10": 1.0,
+      "ndcg@10": 0.933,
+      "hit@1": 1.0,
+      "top": [
+        "sigma:19b08b1c-861d-4e75-a1ef-ea0c1baf202b",
+        "sigma:13e6fe51-d478-4c7e-b0f2-6da9b400a829",
+        "sigma:42a5f1e7-9603-4f6d-97ae-3f37d130d794"
+      ]
+    },
+    {
+      "mode": "hybrid_rrf_rerank",
+      "query": "lsass memory dump with comsvcs minidump",
+      "collection": "sigma_rules",
+      "kind": "semantic",
+      "recall@5": 1.0,
+      "mrr@10": 1.0,
+      "ndcg@10": 0.984,
+      "hit@1": 1.0,
+      "top": [
+        "sigma:a49fa4d5-11db-418c-8473-1e014a8dd462",
+        "sigma:646ea171-dded-4578-8a4d-65e9822892e3",
+        "sigma:a5a2d357-1ab8-4675-a967-ef9990a59391"
+      ]
+    },
+    {
+      "mode": "hybrid_rrf_rerank",
+      "query": "disable windows defender real time protection",
+      "collection": "sigma_rules",
+      "kind": "semantic",
+      "recall@5": 1.0,
+      "mrr@10": 1.0,
+      "ndcg@10": 1.0,
+      "hit@1": 1.0,
+      "top": [
+        "sigma:b28e58e4-2a72-4fae-bdee-0fbe904db642",
+        "sigma:49e5bc24-8b86-49f1-b743-535f332c2856",
+        "sigma:dd80db93-6ec2-4f4c-a017-ad40da6ffe81"
+      ]
+    },
+    {
+      "mode": "hybrid_rrf_rerank",
+      "query": "suspicious sshd error messages exploitation",
+      "collection": "sigma_rules",
+      "kind": "semantic",
+      "recall@5": 1.0,
+      "mrr@10": 1.0,
+      "ndcg@10": 1.0,
+      "hit@1": 1.0,
+      "top": [
+        "sigma:4c9d903d-4939-4094-ade0-3cb748f4d7da",
+        "sigma:e76b413a-83d0-4b94-8e4c-85db4a5b8bdc",
+        "sigma:9aa27839-e8ba-4d7a-ac1a-746c22c3d1e5"
+      ]
+    },
+    {
+      "mode": "hybrid_rrf_rerank",
+      "query": "crontab modification persistence linux",
+      "collection": "sigma_rules",
+      "kind": "semantic",
+      "recall@5": 1.0,
+      "mrr@10": 1.0,
+      "ndcg@10": 0.933,
+      "hit@1": 1.0,
+      "top": [
+        "sigma:af202fd3-7bff-4212-a25a-fb34606cfcbe",
+        "sigma:6b14bac8-3e3a-4324-8109-42f0546a347f",
+        "sigma:403ed92c-b7ec-4edd-9947-5b535ee12d46"
+      ]
+    },
+    {
+      "mode": "hybrid_rrf_rerank",
+      "query": "ssh brute force followed by successful login",
+      "collection": "detection_guides",
+      "kind": "semantic",
+      "recall@5": 1.0,
+      "mrr@10": 1.0,
+      "ndcg@10": 0.984,
+      "hit@1": 1.0,
+      "top": [
+        "elastic:8cb84371-d053-4f4f-bce0-c74990e28f28",
+        "elastic:f5898b1e-3071-4597-b066-43d298c7b415",
+        "elastic:ace1e989-a541-44df-93a8-a8b0591b63c0"
+      ]
+    },
+    {
+      "mode": "hybrid_rrf_rerank",
+      "query": "lsass access by unusual process",
+      "collection": "detection_guides",
+      "kind": "semantic",
+      "recall@5": 1.0,
+      "mrr@10": 1.0,
+      "ndcg@10": 1.0,
+      "hit@1": 1.0,
+      "top": [
+        "elastic:128468bf-cab1-4637-99ea-fdf3780a4609",
+        "elastic:02a4576a-7480-4284-9327-548a806b5e48",
+        "elastic:ff4599cb-409f-4910-a239-52e4e6f532ff"
+      ]
+    },
+    {
+      "mode": "hybrid_rrf_rerank",
+      "query": "scheduled task creation with schtasks",
+      "collection": "detection_guides",
+      "kind": "semantic",
+      "recall@5": 1.0,
+      "mrr@10": 1.0,
+      "ndcg@10": 0.994,
+      "hit@1": 1.0,
+      "top": [
+        "splunk:detection:7e03b682-3965-4598-8e91-a60a40a3f7e4",
+        "splunk:detection:95cf4608-4302-11ec-8194-3e22fbd008af",
+        "splunk:detection:bb37061e-af1f-11eb-a159-acde48001122"
+      ]
+    },
+    {
+      "mode": "hybrid_rrf_rerank",
+      "query": "file downloaded with wget or curl to tmp and executed",
+      "collection": "detection_guides",
+      "kind": "semantic",
+      "recall@5": 1.0,
+      "mrr@10": 1.0,
+      "ndcg@10": 1.0,
+      "hit@1": 1.0,
+      "top": [
+        "elastic:8b01751e-702d-5a27-b754-e2c6e020167f",
+        "elastic:a8b08d2d-6dfe-453f-87d1-11d5fc3ec746",
+        "elastic:36755b43-a1f9-4f2c-9b61-6b240dd0e164"
+      ]
+    },
+    {
+      "mode": "hybrid_rrf_rerank",
+      "query": "incident response roles and responsibilities",
+      "collection": "incident_response",
+      "kind": "semantic",
+      "recall@5": 1.0,
+      "mrr@10": 1.0,
+      "ndcg@10": 1.0,
+      "hit@1": 1.0,
+      "top": [
+        "nist:sp800-61r3:2.2#0",
+        "nist:sp800-61r3:2.2#1",
+        "nist:sp800-61r3:2#0"
+      ]
+    },
+    {
+      "mode": "hybrid_rrf_rerank",
+      "query": "containment and eradication of incidents",
+      "collection": "incident_response",
+      "kind": "semantic",
+      "recall@5": 1.0,
+      "mrr@10": 1.0,
+      "ndcg@10": 0.933,
+      "hit@1": 1.0,
+      "top": [
+        "nist:sp800-61r3:3.2#8",
+        "playbook:alert-triage-methodology#eradication",
+        "nist:sp800-61r3:executive-summary#0"
+      ]
+    },
+    {
+      "mode": "hybrid_rrf_rerank",
+      "query": "lessons learned and improvement after an incident",
+      "collection": "incident_response",
+      "kind": "semantic",
+      "recall@5": 1.0,
+      "mrr@10": 1.0,
+      "ndcg@10": 1.0,
+      "hit@1": 1.0,
+      "top": [
+        "nist:sp800-61r3:3.1#7",
+        "nist:sp800-61r3:2.1#1",
+        "nist:sp800-61r3:3.1#0"
+      ]
+    },
+    {
+      "mode": "hybrid_rrf_rerank",
+      "query": "ssh brute force block source ip lock compromised account",
+      "collection": "incident_response",
+      "kind": "semantic",
+      "recall@5": 1.0,
+      "mrr@10": 1.0,
+      "ndcg@10": 1.0,
+      "hit@1": 1.0,
+      "top": [
+        "playbook:ssh-brute-force#containment",
+        "playbook:ssh-brute-force#triage",
+        "playbook:ssh-brute-force#eradication"
+      ]
+    },
+    {
+      "mode": "hybrid_rrf_rerank",
+      "query": "decode base64 powershell command and check parent process",
+      "collection": "incident_response",
+      "kind": "semantic",
+      "recall@5": 1.0,
+      "mrr@10": 1.0,
+      "ndcg@10": 0.992,
+      "hit@1": 1.0,
+      "top": [
+        "playbook:malicious-powershell#triage",
+        "playbook:malicious-powershell#investigation",
+        "playbook:malicious-powershell#evidence"
+      ]
+    }
+  ],
+  "alert_rows": [
+    {
+      "scenario": "S1",
+      "rule_id": "100200",
+      "rule_found": true,
+      "techniques": [
+        "T1027.010",
+        "T1059.001"
+      ],
+      "technique_in_truth": true,
+      "detections": 9,
+      "detection_matches_truth": true,
+      "procedures": [
+        "malicious-powershell",
+        "malicious-powershell",
+        "malicious-powershell"
+      ],
+      "elapsed_ms": 5364
+    },
+    {
+      "scenario": "S2",
+      "rule_id": "100210",
+      "rule_found": true,
+      "techniques": [
+        "T1547.001"
+      ],
+      "technique_in_truth": true,
+      "detections": 9,
+      "detection_matches_truth": true,
+      "procedures": [
+        "windows-persistence",
+        "windows-persistence",
+        "windows-persistence"
+      ],
+      "elapsed_ms": 4785
+    },
+    {
+      "scenario": "S3",
+      "rule_id": "100220",
+      "rule_found": true,
+      "techniques": [
+        "T1003.001"
+      ],
+      "technique_in_truth": true,
+      "detections": 9,
+      "detection_matches_truth": true,
+      "procedures": [
+        "credential-dumping",
+        "credential-dumping",
+        "credential-dumping"
+      ],
+      "elapsed_ms": 3961
+    },
+    {
+      "scenario": "S4",
+      "rule_id": "100200",
+      "rule_found": true,
+      "techniques": [
+        "T1027.010",
+        "T1059.001"
+      ],
+      "technique_in_truth": null,
+      "detections": 9,
+      "detection_matches_truth": null,
+      "procedures": [
+        "malicious-powershell",
+        "malicious-powershell",
+        "malicious-powershell"
+      ],
+      "elapsed_ms": 4886
+    },
+    {
+      "scenario": "S5",
+      "rule_id": "100230",
+      "rule_found": true,
+      "techniques": [
+        "T1105"
+      ],
+      "technique_in_truth": true,
+      "detections": 9,
+      "detection_matches_truth": true,
+      "procedures": [
+        "malicious-powershell",
+        "malicious-powershell",
+        "ssh-brute-force"
+      ],
+      "elapsed_ms": 5019
+    },
+    {
+      "scenario": "S6",
+      "rule_id": "5763",
+      "rule_found": true,
+      "techniques": [
+        "T1110"
+      ],
+      "technique_in_truth": true,
+      "detections": 9,
+      "detection_matches_truth": true,
+      "procedures": [
+        "ssh-brute-force",
+        "ssh-brute-force",
+        "ssh-brute-force"
+      ],
+      "elapsed_ms": 4055
+    }
+  ]
+}

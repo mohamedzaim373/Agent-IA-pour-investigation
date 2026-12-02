@@ -1,0 +1,16 @@
+{
+  "kev": {
+    "catalog_version": "2026.11.30",
+    "date_released": "2026-11-30T19:44:39.2733Z",
+    "count": 1810,
+    "license": "CC0-1.0",
+    "source": "https://raw.githubusercontent.com/cisagov/kev-data/develop/known_exploited_vulnerabilities.json"
+  },
+  "nvd": {
+    "count": 1810,
+    "scope": "CVE du catalogue KEV (hasKev)",
+    "notice": "This product uses data from the NVD API but is not endorsed or certified by the NVD.",
+    "fetched": "2026-12-02"
+  },
+  "generated_at": "2026-12-02T14:55:50+00:00"
+}

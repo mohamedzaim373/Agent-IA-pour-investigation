@@ -17,6 +17,10 @@ venv/
 build/
 dist/
 
+# Base de connaissances : sources brutes téléchargées (python -m rag.kb fetch) ; le corpus normalisé
+# (knowledge/corpus) et les instantanés KEV / NVD (knowledge/ti) sont versionnés
+knowledge/raw/
+
 # Notebooks et caches de modèles
 .ipynb_checkpoints/
 .cache/

@@ -2,6 +2,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
 import {
   Bell, ClipboardCheck, FlaskConical, Gauge, LogOut, Moon, ScrollText, Search, Settings, ShieldCheck, Siren, Sun,
+  Library, Waypoints,
 } from "lucide-react";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { ROLE_LABEL } from "@/lib/labels";
@@ -16,6 +17,8 @@ const NAV = [
   { to: "/", label: "Tableau de bord", icon: Gauge },
   { to: "/alerts", label: "Alertes", icon: Siren },
   { to: "/investigations", label: "Investigations", icon: Search },
+  { to: "/correlation", label: "Corrélation", icon: Waypoints },
+  { to: "/knowledge", label: "Base de connaissances", icon: Library },
   { to: "/approvals", label: "Approbations", icon: ClipboardCheck, badge: true },
   { to: "/audit", label: "Journal d'audit", icon: ScrollText },
   { to: "/policy", label: "Politique", icon: ShieldCheck },

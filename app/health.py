@@ -56,6 +56,11 @@ class HealthChecker:
             self._probe("AbuseIPDB", "Réputation des adresses IP (externe, liste blanche)",
                         lambda: self._ti_key(s.abuseipdb_api_key, sim)),
             self._probe("ATT&CK (RAG)", "Base MITRE ATT&CK et recherche hybride", self._rag),
+            self._probe("Base de connaissances (Qdrant)", "Wazuh, ATT&CK, Sigma, Elastic, Splunk, NIST : recherche hybride",
+                        self._kb),
+            self._probe("CISA KEV / NVD", "Vulnérabilités exploitées activement et CVSS (recherches exactes)", self._kev),
+            self._probe("abuse.ch", "URLhaus, ThreatFox, MalwareBazaar (externe, liste blanche)",
+                        lambda: self._ti_key(s.abusech_auth_key, sim)),
             self._probe(f"LLM ({s.llm_provider})", "Raisonnement de l'agent (planification, rapport)", self._llm),
         ]
         if s.auth_mode in {"keycloak", "mixed"}:
@@ -97,6 +102,26 @@ class HealthChecker:
     def _rag(self) -> str:
         rag = self.inv.rag
         return f"{len(rag.techniques)} techniques, {rag.kb_version}, {rag.embedder_name}"
+
+    def _kb(self) -> str:
+        kb = self.inv.kb
+        if kb is None:
+            return "xdésactivée (KB_ENABLED=false)"
+        st = kb.stats()
+        indexed = sum(c["indexed"] for c in st["collections"].values())
+        total = sum(c["documents"] for c in st["collections"].values())
+        if st["status"] == "indexing":
+            done = sum(p.get("done", 0) for p in (st.get("progress") or {}).values())
+            return f"!indexation en cours ({done}/{total} documents)"
+        if st["status"] in {"missing", "no_corpus", "error"}:
+            return f"!index {st['status']} : recherche lexicale de secours sur {total} documents"
+        return f"{indexed} documents indexés ({st['backend']}, {st['encoder']}, reranker {st['reranker']})" + (
+            " — corpus plus récent que l'index" if st["status"] == "outdated" else "")
+
+    def _kev(self) -> str:
+        st = self.inv.vuln_intel.stats()
+        return (f"KEV {st['kev']['catalog_version']} ({st['kev']['count']} CVE), {st['nvd']['count']} fiches NVD"
+                + (", API NVD activée" if st["nvd"]["online"] else ""))
 
     def _keycloak(self) -> str:
         s = self.inv.settings

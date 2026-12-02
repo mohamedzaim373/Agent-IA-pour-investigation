@@ -9,3 +9,6 @@ investigation_lab/
 *.db
 frontend/node_modules/
 app/static/
+# sources brutes de la base de connaissances (le corpus normalisé knowledge/corpus est intégré à l'image)
+knowledge/raw/
+.cache/

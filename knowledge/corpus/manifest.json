@@ -1,0 +1,198 @@
+{
+  "schema": 1,
+  "generated_at": "2026-12-02T15:39:22+00:00",
+  "fingerprint": "fb24174c6e289efc03e44727a713c86c1b494fa11e613fdae89b5f34e9f74908",
+  "documents": 15827,
+  "collections": {
+    "wazuh_rules": {
+      "description": "Règles et décodeurs Wazuh (une règle ou un décodeur par document, XML conservé)",
+      "file": "wazuh_rules.jsonl.gz",
+      "documents": 5153,
+      "sha256": "9208444f5a5903bf08c0003e16bf9c33d4d282805fdcc2bb0a193e6ea8639540",
+      "bytes": 508532,
+      "sources": {
+        "Wazuh": 5153
+      },
+      "document_types": {
+        "decoder": 634,
+        "detection_rule": 4519
+      }
+    },
+    "mitre_attack": {
+      "description": "MITRE ATT&CK Enterprise : techniques, groupes, logiciels, campagnes, mitigations, composants de données",
+      "file": "mitre_attack.jsonl.gz",
+      "documents": 1933,
+      "sha256": "fc94cbd90af7823cf8e68b2fe274f92ca52d93b8febf27b9519eec85d9b40faf",
+      "bytes": 1237533,
+      "sources": {
+        "MITRE ATT&CK": 1933
+      },
+      "document_types": {
+        "campaign": 57,
+        "data_component": 106,
+        "group": 178,
+        "mitigation": 44,
+        "software": 842,
+        "technique": 706
+      }
+    },
+    "sigma_rules": {
+      "description": "Règles de détection Sigma (une règle par document)",
+      "file": "sigma_rules.jsonl.gz",
+      "documents": 3779,
+      "sha256": "f01112cbbf8b7937dee30edfa5e64da68ffc0d541b1190c4222d1e3c8e38d0c9",
+      "bytes": 2404839,
+      "sources": {
+        "Sigma": 3779
+      },
+      "document_types": {
+        "sigma_rule": 3779
+      }
+    },
+    "incident_response": {
+      "description": "NIST SP 800-61r3 (sections) et procédures de réponse aux incidents",
+      "file": "incident_response.jsonl.gz",
+      "documents": 81,
+      "sha256": "bc87c377890c9dc15590a5635cc0d8d76b409036d0da0736b5a1f1986ee0371c",
+      "bytes": 37789,
+      "sources": {
+        "NIST": 33,
+        "Playbook": 48
+      },
+      "document_types": {
+        "guidance": 33,
+        "procedure": 48
+      }
+    },
+    "detection_guides": {
+      "description": "Elastic Detection Rules, Splunk Security Content (détections et analytic stories)",
+      "file": "detection_guides.jsonl.gz",
+      "documents": 4881,
+      "sha256": "82b5df517b4807731108cf0dbe3469a5ff7868ce76a609685d536994471a286e",
+      "bytes": 6819995,
+      "sources": {
+        "Elastic": 2271,
+        "Splunk": 2610
+      },
+      "document_types": {
+        "detection_rule": 4505,
+        "analytic_story": 376
+      }
+    }
+  },
+  "sources": {
+    "mitre": {
+      "label": "MITRE ATT&CK",
+      "documents": 1933,
+      "version": "enterprise-attack@2026-11-04",
+      "commit": null,
+      "date": "2026-12-02",
+      "url": "https://raw.githubusercontent.com/mitre/cti/master/enterprise-attack/enterprise-attack.json",
+      "license": "© The MITRE Corporation. ATT&CK® est reproduit avec l'autorisation de The MITRE Corporation (conditions d'utilisation : https://attack.mitre.org/resources/legal-and-branding/terms-of-use/)",
+      "collections": {
+        "mitre_attack": 1933
+      },
+      "document_types": {
+        "technique": 706,
+        "campaign": 57,
+        "mitigation": 44,
+        "group": 178,
+        "software": 842,
+        "data_component": 106
+      }
+    },
+    "wazuh": {
+      "label": "Wazuh",
+      "documents": 5153,
+      "version": "4.14.9",
+      "commit": "bed556db3f4f535cb3a585f3d9e7f35a6acf0f58",
+      "date": "2026-10-08",
+      "url": "https://github.com/wazuh/wazuh.git",
+      "license": "GPL-2.0 — © Wazuh Inc. (règles), © Trend Micro (OSSEC)",
+      "collections": {
+        "wazuh_rules": 5153
+      },
+      "document_types": {
+        "detection_rule": 4519,
+        "decoder": 634
+      },
+      "lab_rules": 7
+    },
+    "sigma": {
+      "label": "Sigma",
+      "documents": 3779,
+      "version": "default@635f1c3ae68b",
+      "commit": "635f1c3ae68b35600caa2868b03edf44345e2ffb",
+      "date": "2026-12-02",
+      "url": "https://github.com/SigmaHQ/sigma.git",
+      "license": "Detection Rule License (DRL) 1.1 — © SigmaHQ et les auteurs de chaque règle (attribution obligatoire)",
+      "collections": {
+        "sigma_rules": 3779
+      },
+      "document_types": {
+        "sigma_rule": 3779
+      }
+    },
+    "elastic": {
+      "label": "Elastic",
+      "documents": 2271,
+      "version": "default@ce9777259ddc",
+      "commit": "ce9777259ddc8467d63ae36ffaa1f67d19f6c371",
+      "date": "2026-12-02",
+      "url": "https://github.com/elastic/detection-rules.git",
+      "license": "Elastic License 2.0 (ELv2) — © Elasticsearch B.V. ; usage interne autorisé, pas de service géré tiers",
+      "collections": {
+        "detection_guides": 2271
+      },
+      "document_types": {
+        "detection_rule": 2271
+      }
+    },
+    "splunk": {
+      "label": "Splunk",
+      "documents": 2610,
+      "version": "develop@b3fb073f9faa",
+      "commit": "b3fb073f9faa25c12dac306d6d4fa3d5889737fc",
+      "date": "2026-12-02",
+      "url": "https://github.com/splunk/security_content.git",
+      "license": "Apache-2.0 — © Splunk Inc. (Splunk Security Content)",
+      "collections": {
+        "detection_guides": 2610
+      },
+      "document_types": {
+        "detection_rule": 2234,
+        "analytic_story": 376
+      }
+    },
+    "nist": {
+      "label": "NIST",
+      "documents": 33,
+      "version": "SP 800-61r3",
+      "commit": null,
+      "date": "2026-12-02",
+      "url": "https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-61r3.pdf",
+      "license": "Domaine public (publication du gouvernement fédéral américain, NIST) — citer NIST SP 800-61r3",
+      "collections": {
+        "incident_response": 33
+      },
+      "document_types": {
+        "guidance": 33
+      }
+    },
+    "playbooks": {
+      "label": "Playbook",
+      "documents": 48,
+      "version": "1.0",
+      "commit": null,
+      "date": null,
+      "url": null,
+      "license": "Projet (procédures rédigées pour la plateforme, alignées sur NIST SP 800-61r3)",
+      "collections": {
+        "incident_response": 48
+      },
+      "document_types": {
+        "procedure": 48
+      }
+    }
+  }
+}

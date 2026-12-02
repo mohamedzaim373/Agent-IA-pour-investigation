@@ -1,9 +1,11 @@
 <!--
   Règles locales Wazuh du laboratoire (/var/ossec/etc/rules/local_rules.xml).
   Elles produisent les alertes qui déclenchent l'agent d'investigation
-  (identifiants 100200 à 100230, repris dans les scénarios S1 à S5).
-  Les noms de champs suivent le décodeur windows_eventchannel (win.system.*,
-  win.eventdata.*). Vérifier avec /var/ossec/bin/wazuh-logtest après installation.
+  (identifiants 100200 à 100230 pour Windows, scénarios S1 à S5 ; 100240 à 100242 pour Linux,
+  scénario S6). Les noms de champs suivent les décodeurs windows_eventchannel (win.system.*,
+  win.eventdata.*) et auditd (audit.*). Vérifier avec /var/ossec/bin/wazuh-logtest après installation.
+  Les règles Linux supposent les règles auditd du laboratoire (clé audit-wazuh-c sur execve,
+  voir docs/laboratoire.md).
 -->
 <group name="local,windows,sysmon,ai_investigator,">
 
@@ -61,6 +63,44 @@
       <id>T1105</id>
     </mitre>
     <group>lolbin,</group>
+  </rule>
+
+</group>
+
+<group name="local,linux,audit,ai_investigator,">
+
+  <!-- S6 : téléchargement d'un fichier vers un répertoire temporaire (wget / curl) -->
+  <rule id="100240" level="12">
+    <if_sid>80792</if_sid>
+    <field name="audit.exe" type="pcre2">/(wget|curl)$</field>
+    <field name="audit.execve.a3" type="pcre2">^/(tmp|dev/shm|var/tmp)/</field>
+    <description>Téléchargement d'un fichier vers un répertoire temporaire (wget/curl)</description>
+    <mitre>
+      <id>T1105</id>
+    </mitre>
+    <group>download,</group>
+  </rule>
+
+  <!-- S6 : modification de la crontab d'un utilisateur (persistance) -->
+  <rule id="100241" level="10">
+    <if_sid>80792</if_sid>
+    <field name="audit.exe" type="pcre2">/crontab$</field>
+    <description>Modification de la crontab d'un utilisateur (persistance possible)</description>
+    <mitre>
+      <id>T1053.003</id>
+    </mitre>
+    <group>persistence,</group>
+  </rule>
+
+  <!-- S6 : exécution de pkexec (élévation de privilèges, CVE-2021-4034) -->
+  <rule id="100242" level="12">
+    <if_sid>80792</if_sid>
+    <field name="audit.exe" type="pcre2">/pkexec$</field>
+    <description>Exécution de pkexec : tentative d'élévation de privilèges possible (CVE-2021-4034)</description>
+    <mitre>
+      <id>T1068</id>
+    </mitre>
+    <group>privilege_escalation,</group>
   </rule>
 
 </group>

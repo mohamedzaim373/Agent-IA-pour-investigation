@@ -71,7 +71,10 @@ def test_alert_queue_is_filled_from_the_siem(client):
     assert [a["id"] for a in high] == ["S3-alert-017"]
     assert client.get("/api/alerts?q=certutil", headers=h(client)).json()[0]["rule_id"] == "100230"
     res = client.post("/api/alerts/sync", json={"level_min": 0}, headers=h(client)).json()
-    assert res["fetched"] == 5 and res["added"] == 0  # pas de doublon
+    from connectors.simulation import lab_dataset
+
+    expected = sum(1 for d in lab_dataset()["logs"] if d.get("rule"))  # S1 à S5 : 1 alerte chacun, S6 : 19
+    assert res["fetched"] == expected and res["added"] == 0  # pas de doublon
 
 
 def test_manual_alert_creation_and_validation(client):
@@ -98,7 +101,7 @@ def test_full_investigation_from_the_alert_queue(client):
     info = wait_done(client, inv_id)
     assert info["status"] == "completed" and info["verdict"] == "true_positive"
     assert info["alert_id"] == "S1-alert-013" and info["budget"]["tool_calls"]["used"] > 0
-    assert info["budget"]["steps"]["max"] == 30  # lu dans config/policy.yaml
+    assert info["budget"]["steps"]["max"] == 36  # lu dans config/policy.yaml
     alert = client.get("/api/alerts/S1-alert-013", headers=h(client)).json()
     assert alert["status"] == "investigated" and alert["investigation_id"] == inv_id
 
@@ -113,7 +116,9 @@ def test_full_investigation_from_the_alert_queue(client):
     assert c2["verdict"] == "malicious" and c2["exposed"]
     assert {e["source"] for e in c2["enrichments"]} >= {"MISP", "VirusTotal", "AbuseIPDB"}
     calls = client.get(f"{base}/tool-calls", headers=h(client)).json()
-    assert calls and calls[0]["tool"] == "search_logs" and calls[0]["evidence_ids"]
+    assert calls and calls[0]["tool"] == "wazuh_rule_lookup"  # règle exacte d'abord (récupération guidée par l'alerte)
+    assert any(c["tool"] == "search_logs" and c["evidence_ids"] for c in calls)
+    assert {"knowledge_search", "correlate_alerts"} <= {c["tool"] for c in calls}
     timeline = client.get(f"{base}/timeline", headers=h(client)).json()
     assert not timeline["provisional"] and any(e["technique"] for e in timeline["events"])
     attack = client.get(f"{base}/attack", headers=h(client)).json()
@@ -218,7 +223,7 @@ def test_policy_is_served_from_the_yaml(client, policy):
     assert matrix["N3"]["read_internal"] == "not_implemented"
     ti = next(t for t in p["tools"] if t["name"] == "ti_lookup")
     assert ti["risk"] == "read_external" and not ti["granted_to_me"]  # rôle junior
-    assert p["external_whitelist"] == ["virustotal", "abuseipdb"]
+    assert p["external_whitelist"] == ["virustotal", "abuseipdb", "urlhaus", "threatfox", "malwarebazaar"]
 
 
 def test_role_permissions(client):
@@ -250,7 +255,10 @@ def test_stats_and_connectors(client):
     assert stats["by_verdict"].get("true_positive", 0) >= 1
     connectors = client.get("/api/health/connectors", headers=h(client)).json()
     assert {c["name"] for c in connectors} >= {"Wazuh", "MISP", "ATT&CK (RAG)", "Base de données"}
-    assert all(c["status"] == "ok" and c["latency_ms"] >= 0 for c in connectors)
+    # en test, l'index Qdrant n'est pas construit : la base de connaissances fonctionne en repli lexical (dégradé)
+    assert all(c["status"] == "ok" and c["latency_ms"] >= 0 for c in connectors if not c["name"].startswith("Base de connaissances"))
+    kb = next(c for c in connectors if c["name"].startswith("Base de connaissances"))
+    assert kb["status"] == "degraded" and "repli lexical" in kb["detail"].replace("recherche lexicale de secours", "repli lexical")
 
 
 def test_evaluation_campaign(client):

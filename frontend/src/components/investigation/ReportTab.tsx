@@ -87,6 +87,7 @@ function ReportBody({ inv, r }: { inv: Investigation; r: Report }) {
           <VerdictBadge verdict={r.verdict} />
           {r.severity ? <Pill tone={r.severity === "critical" || r.severity === "high" ? "attaque" : r.severity === "medium" ? "collecte" : "neutral"}>gravité : {SEVERITY[r.severity] ?? r.severity}</Pill> : null}
           {r.confidence !== undefined ? <Pill>confiance {pct(r.confidence)}</Pill> : null}
+          {r.risk ? <Pill tone={r.risk.score >= 65 ? "attaque" : r.risk.score >= 40 ? "collecte" : "neutral"} title={r.risk.factors.join(" · ")}>risque {r.risk.score}/100</Pill> : null}
           {r.grounding !== undefined ? (
             <Pill tone={r.grounding >= 0.95 ? "controle" : "collecte"} title="Part des affirmations reliées à une preuve (ENF-01 : objectif ≥ 95 %)">
               ancrage {pct(r.grounding)}
@@ -213,6 +214,54 @@ function ReportBody({ inv, r }: { inv: Investigation; r: Report }) {
         )}
       </Section>
 
+      {r.correlation ? (
+        <Section title="Corrélation d'alertes (vérifiée sur les événements bruts)">
+          <div className="space-y-2 text-sm" data-testid="report-correlation">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <Pill tone="agent" className="font-mono">{r.correlation.id}</Pill>
+              <Pill>{r.correlation.pattern ?? "aucune séquence"}</Pill>
+              <Pill tone={r.correlation.score >= 60 ? "attaque" : "collecte"}>score {r.correlation.score}/100</Pill>
+              {r.correlation.verified ? <Pill tone="controle">vérifiée</Pill> : <Pill tone="collecte">non vérifiée</Pill>}
+              {r.correlation.evidence_ids.slice(0, 3).map((e) => <EvidenceChip key={e} id={e} />)}
+            </div>
+            <ul className="space-y-1">
+              {r.correlation.verification.map((c) => (
+                <li key={c.check} className="text-xs"><span className={c.status === "confirmed" ? "text-controle-fg" : "text-collecte-fg"}>{c.status === "confirmed" ? "✔" : "?"}</span>{" "}
+                  <span className="font-medium">{c.label}</span> — <span className="text-muted-foreground">{c.detail}</span></li>
+              ))}
+            </ul>
+            <p>{r.correlation.conclusion}</p>
+            <p className="text-xs text-muted-foreground">{r.correlation.caveat}</p>
+          </div>
+        </Section>
+      ) : null}
+
+      {r.vulnerabilities?.length ? (
+        <Section title="Vulnérabilités de l'hôte (Wazuh · CISA KEV · NVD)">
+          <Table>
+            <TableHeader><TableRow><TableHead>CVE</TableHead><TableHead>Paquet</TableHead><TableHead>CVSS</TableHead><TableHead>KEV</TableHead><TableHead>Priorité</TableHead><TableHead>Preuves</TableHead></TableRow></TableHeader>
+            <TableBody>
+              {r.vulnerabilities.map((v) => (
+                <TableRow key={v.cve}>
+                  <TableCell className="font-mono text-xs">{v.cve}</TableCell>
+                  <TableCell className="text-xs">{v.package ?? "—"} {v.version ?? ""}</TableCell>
+                  <TableCell className="font-mono text-xs">{v.score ?? "—"}</TableCell>
+                  <TableCell>{v.in_kev ? <Pill tone="attaque">KEV</Pill> : <span className="text-xs text-muted-foreground">non</span>}</TableCell>
+                  <TableCell className="text-xs">{v.priority ?? "—"}</TableCell>
+                  <TableCell><div className="flex flex-wrap gap-1">{v.evidence_ids.map((e) => <EvidenceChip key={e} id={e} />)}</div></TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </Section>
+      ) : null}
+
+      {r.investigation_steps?.length ? (
+        <Section title="Étapes d'investigation recommandées (procédures et guides cités)">
+          <Bullets items={r.investigation_steps} />
+        </Section>
+      ) : null}
+
       <div className="grid gap-6 md:grid-cols-3">
         <Section title="Périmètre impacté">
           <Bullets items={r.impacted_scope} />
@@ -224,6 +273,35 @@ function ReportBody({ inv, r }: { inv: Investigation; r: Report }) {
           <Bullets items={r.limits} />
         </Section>
       </div>
+
+      {r.related_detections?.length ? (
+        <Section title="Détections équivalentes (base de connaissances)">
+          <ul className="space-y-1 text-sm">
+            {r.related_detections.map((d) => (
+              <li key={d.doc_id} className="flex flex-wrap items-center gap-1.5">
+                <Pill>{d.source}</Pill><span>{d.title}</span>
+                {d.mitre_ids.slice(0, 3).map((t) => <Pill key={t} tone="agent" className="font-mono">{t}</Pill>)}
+                <EvidenceChip id={d.evidence_id} />
+              </li>
+            ))}
+          </ul>
+        </Section>
+      ) : null}
+
+      {r.references?.length ? (
+        <Section title="Références (règles, techniques, procédures utilisées)">
+          <ul className="space-y-1 text-sm" data-testid="report-references">
+            {r.references.map((ref) => (
+              <li key={ref.doc_id} className="flex flex-wrap items-center gap-1.5">
+                <Pill>{ref.role}</Pill>
+                {ref.url && ref.url.startsWith("http") ? <a href={ref.url} target="_blank" rel="noreferrer" className="hover:underline">{ref.title}</a> : <span>{ref.title}</span>}
+                <span className="font-mono text-xs text-muted-foreground">{ref.doc_id}</span>
+                <EvidenceChip id={ref.evidence_id} />
+              </li>
+            ))}
+          </ul>
+        </Section>
+      ) : null}
 
       {r.detection_rules?.length ? (
         <Section title="Règles de détection proposées (Sigma, non déployées · EF-12)">

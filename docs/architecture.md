@@ -9,6 +9,8 @@ L'architecture sépare strictement trois fonctions (cahier des charges, chapitre
 | Raisonnement | `agent/` (graphe LangGraph + LLM) | **aucun** |
 | Exécution sous politique | `gateway/` (passerelle d'outils) | seul point d'entrée vers les connecteurs |
 | Mémoire de preuves | `evidence/` | écrit uniquement des résultats déjà journalisés |
+| Connaissances | `rag/kb/` (Qdrant hybride), `connectors/vuln_intel.py` (KEV, NVD) | lecture seule, par la passerelle |
+| Corrélation | `agent/correlation.py` | lecture seule du SIEM, par la passerelle |
 
 Règle structurante : **l'agent n'appelle jamais un connecteur directement**. Il formule une
 demande (`outil`, `paramètres`, `justification`) que la passerelle accepte, soumet à
@@ -67,13 +69,18 @@ inscrite dans le rapport (`stop_reason`).
 | `gateway/injection.py` | Balisage, détection et neutralisation |
 | `gateway/privacy.py` | Pseudonymisation HMAC réversible localement |
 | `connectors/` | Wazuh (OpenSearch), MISP, VirusTotal, AbuseIPDB (+ cache), simulation |
-| `rag/` | Chargeur STIX, découpage en fragments `Txxxx#k`, BM25 + embeddings, RRF, reranking |
+| `rag/` | Chargeur STIX, découpage en fragments `Txxxx#k`, BM25 + embeddings, RRF, reranking (outil `attack_search`) |
+| `rag/kb/` | Base de connaissances : collecte, parsers (Wazuh XML, STIX, Sigma, Elastic, Splunk, NIST PDF, procédures), schéma commun, BM25 creux, BGE, Qdrant, reranker, récupération guidée par l'alerte, outils `wazuh_rule_lookup` et `knowledge_search` ([rag.md](rag.md)) |
+| `connectors/vuln_intel.py` | CISA KEV et NVD en tables SQL, API NVD, priorisation (outils `cve_lookup`, `host_vulnerabilities`) |
+| `agent/correlation.py` | Agent de corrélation : grappes d'alertes, séquences, vérification sur les événements bruts (outil `correlate_alerts`) |
+| `lab/datasets/` | Conversion de LANL et CIC-IDS2017 en scénarios Wazuh (évaluation) |
 | `evidence/` | Schéma SQL, mémoire de preuves, rendu du rapport |
 | `app/` | Application unifiée : API FastAPI (/api), service de l'interface (/), file d'alertes, vues, santé, évaluation, jetons |
 | `frontend/` | Interface de l'analyste (React, TanStack Router et Query, Tailwind, shadcn/ui), construite dans `app/static/` |
 
 ## Déploiement (chapitre 11)
 
-L'hôte Docker (192.168.56.40) exécute `docker compose` : API, interface, et en option
-PostgreSQL, Ollama et MISP. Le serveur Wazuh (192.168.56.30) et les machines Windows et Kali
+L'hôte Docker (192.168.56.40) exécute `docker compose` : API, interface (avec Qdrant
+embarqué et les modèles de la base de connaissances), et en option PostgreSQL, Ollama, MISP, Keycloak et Qdrant
+en mode serveur. Le serveur Wazuh (192.168.56.30) et les machines Windows et Kali
 sont des machines virtuelles (VirtualBox ou VMware) ; voir [laboratoire.md](laboratoire.md).

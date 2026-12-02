@@ -74,6 +74,36 @@ class Investigator:
         self.store = EvidenceStore(self.settings.database_url)
         self.audit = AuditLog(self.settings.database_url)
         self.llm_factory = llm_factory
+        self._kb = None
+        self._vuln = None
+
+    # ------------------------------------------------- connaissances et TI structurée
+    @property
+    def kb(self):
+        """Base de connaissances (Qdrant hybride), partagée par le processus."""
+        if self._kb is None and self.settings.kb_enabled:
+            from rag.kb.engine import get_knowledge_base
+
+            self._kb = get_knowledge_base(self.settings)
+        return self._kb
+
+    @property
+    def vuln_intel(self):
+        if self._vuln is None:
+            from connectors.vuln_intel import VulnIntel
+
+            self._vuln = VulnIntel(self.settings.database_url, online=self.settings.kb_nvd_online,
+                                   api_key=self.settings.nvd_api_key)
+        return self._vuln
+
+    def tactics_of(self, technique_id: str) -> list[str]:
+        tech = self.rag.get_technique(technique_id) if hasattr(self.rag, "get_technique") else None
+        return list((tech or {}).get("tactics", []))
+
+    def correlator(self, search=None):
+        from agent.correlation import AlertCorrelator
+
+        return AlertCorrelator(search or self.siem().search_logs, self.tactics_of)
 
     # ---------------------------------------------------------- connecteurs
     _lab = None
@@ -105,9 +135,11 @@ class Investigator:
                          "misp_lookup": sim.misp_lookup, "ti_lookup": sim.ti_lookup}
             connectors = {"simulation": sim}
             backend = "simulation"
+            siem = sim
         elif s.backend == "live":
             from connectors.misp import MispConnector
-            from connectors.threat_intel import AbuseIPDBClient, ThreatIntelService, TICache, VirusTotalClient
+            from connectors.threat_intel import (AbuseChClient, AbuseIPDBClient, ThreatIntelService, TICache,
+                                                 VirusTotalClient)
             from connectors.wazuh import WazuhIndexerConnector
 
             wazuh = WazuhIndexerConnector(s.wazuh_indexer_url, s.wazuh_user, s.wazuh_password, s.wazuh_verify_tls)
@@ -115,17 +147,51 @@ class Investigator:
             ti = ThreatIntelService(
                 virustotal=VirusTotalClient(s.virustotal_api_key) if s.virustotal_api_key else None,
                 abuseipdb=AbuseIPDBClient(s.abuseipdb_api_key) if s.abuseipdb_api_key else None,
+                abusech=AbuseChClient(s.abusech_auth_key) if s.abusech_auth_key else None,
                 cache=TICache(s.database_url, s.ti_cache_ttl_s),
             )
             executors = {"search_logs": wazuh.search_logs, "get_process_tree": wazuh.get_process_tree,
                          "misp_lookup": misp.lookup, "ti_lookup": ti.lookup}
             connectors = {"wazuh": wazuh, "misp": misp, "threat_intel": ti}
             backend = "live"
+            siem = wazuh
         else:
             raise ValueError(f"backend inconnu : {s.backend} (simulation | live)")
         executors["attack_search"] = self.rag.attack_search
         connectors["attack_rag"] = self.rag
+        self._add_knowledge_tools(executors, connectors, siem)
         return executors, connectors, backend
+
+    def _add_knowledge_tools(self, executors: dict[str, Callable], connectors: dict[str, Any], siem: Any) -> None:
+        """Outils de la base de connaissances, de la TI structurée et de corrélation."""
+        from agent.correlation import correlation_items
+        from rag.kb.tools import KnowledgeTools
+
+        correlator = self.correlator(siem.search_logs)
+
+        def correlate(args):
+            result = correlator.correlate(args)
+            return {"items": correlation_items(result),
+                    "meta": {"correlation_id": result["id"], "pattern": result.get("best_pattern"), "score": result["score"],
+                             "verified": result["verified"], "alerts": len(result["alerts"]),
+                             "candidates": result["candidates"], "queries": result["queries"]}}
+
+        executors["correlate_alerts"] = correlate
+        connectors["correlation"] = correlator
+        kb = self.kb
+        tools = KnowledgeTools(kb, self.vuln_intel) if kb is not None else None
+        if tools is not None:
+            executors["wazuh_rule_lookup"] = tools.wazuh_rule_lookup
+            executors["knowledge_search"] = tools.knowledge_search
+            connectors["knowledge_base"] = tools
+        else:
+            from rag.kb.tools import KnowledgeTools as _KT
+
+            tools = _KT.__new__(_KT)
+            tools.kb, tools.vuln = None, self.vuln_intel
+        executors["cve_lookup"] = tools.cve_lookup
+        executors["host_vulnerabilities"] = tools.host_vulnerabilities(siem.host_vulnerabilities)
+        connectors["vuln_intel"] = self.vuln_intel
 
     # ------------------------------------------------------------ enquête
     def investigate(

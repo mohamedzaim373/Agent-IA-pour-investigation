@@ -10,6 +10,7 @@ qui rejoue des documents au format Wazuh.
 from __future__ import annotations
 
 import json
+import re
 from datetime import timedelta
 from typing import Any
 
@@ -115,6 +116,66 @@ def parse_hashes(raw: str | None) -> dict[str, str]:
     return out
 
 
+LINUX_FIELDS = {"srcip": "source_ip", "srcport": "source_port", "dstip": "destination_ip", "dstport": "destination_port",
+                "srcuser": "user", "dstuser": "target_user", "command": "command_line", "url": "url",
+                "protocol": "protocol", "tty": "tty", "pwd": "current_directory", "uid": "uid"}
+AUTH_FAILED_GROUPS = {"authentication_failed", "authentication_failures", "invalid_login"}
+_FAILED_RE = re.compile(r"(Failed password|Invalid user|authentication failure|Failed publickey)", re.IGNORECASE)
+_ACCEPTED_RE = re.compile(r"\bAccepted (password|publickey|keyboard-interactive\S*) for (\S+)", re.IGNORECASE)
+
+
+def _normalize_linux(src: dict[str, Any]) -> tuple[str, dict[str, Any]]:
+    """Événements Linux décodés par Wazuh (sshd, PAM, sudo, auditd, noyau)."""
+    data = src.get("data") or {}
+    decoder = str((src.get("decoder") or {}).get("name") or "").lower()
+    groups = set((src.get("rule") or {}).get("groups") or [])
+    full_log = str(src.get("full_log") or "")
+    fields: dict[str, Any] = {}
+    for key, norm in LINUX_FIELDS.items():
+        if data.get(key) not in (None, ""):
+            fields[norm] = data[key]
+    audit = data.get("audit") or {}
+    if audit:
+        execve = audit.get("execve") or {}
+        argv = [execve[k] for k in sorted(execve, key=lambda k: int(k[1:]) if k[1:].isdigit() else 99)]
+        fields["image"] = audit.get("exe")
+        fields["command_line"] = " ".join(argv) or audit.get("command") or audit.get("exe")
+        for key in ("auid", "uid", "euid", "pid", "ppid", "session"):
+            if audit.get(key) not in (None, ""):
+                fields[key if key not in {"pid", "ppid"} else key] = audit[key]
+    if full_log:
+        fields["message"] = truncate(full_log, 500)
+    accepted = _ACCEPTED_RE.search(full_log)
+    if accepted:
+        fields["auth_method"] = accepted.group(1).lower()
+        fields.setdefault("target_user", accepted.group(2))
+    if "authentication_success" in groups and decoder == "sshd" or accepted:
+        event_type = "logon"
+    elif "session opened" in full_log:
+        event_type = "session_opened"
+        m = re.search(r"session opened for user (\S+?)\(uid=(\d+)\)", full_log)
+        if m:
+            fields.setdefault("target_user", m.group(1))
+            fields["uid"] = m.group(2)
+    elif groups & AUTH_FAILED_GROUPS or (decoder in {"sshd", "pam"} and _FAILED_RE.search(full_log)):
+        event_type = "logon_failed"
+    elif decoder == "sudo" or "sudo" in groups:
+        event_type = "privilege_command"
+    elif audit and (audit.get("execve") or audit.get("syscall") == "59"):
+        event_type = "process_creation"
+    elif decoder == "kernel" and fields.get("destination_ip"):
+        event_type = "network_connection"
+    else:
+        event_type = f"{decoder}_event" if decoder else "event"
+    for key in ("pid", "ppid", "source_port", "destination_port"):
+        if key in fields:
+            try:
+                fields[key] = int(fields[key])
+            except (TypeError, ValueError):
+                pass
+    return event_type, fields
+
+
 def normalize_event(doc: dict[str, Any]) -> dict[str, Any]:
     """Convertit un document Wazuh (alerte ou archive) en élément normalisé."""
     src = doc.get("_source", doc)
@@ -123,7 +184,10 @@ def normalize_event(doc: dict[str, Any]) -> dict[str, Any]:
     eventdata = win.get("eventdata") or {}
     event_id = str(system.get("eventID") or "")
     provider = str(system.get("providerName") or "")
-    if "Sysmon" in provider:
+    linux_fields: dict[str, Any] | None = None
+    if not win and (src.get("full_log") or (src.get("data") or {}).get("audit") or (src.get("decoder") or {}).get("name")):
+        event_type, linux_fields = _normalize_linux(src)
+    elif "Sysmon" in provider:
         event_type = SYSMON_EVENTS.get(event_id, f"sysmon_{event_id}")
     elif event_id in SECURITY_EVENTS:
         event_type = SECURITY_EVENTS[event_id]
@@ -150,6 +214,8 @@ def normalize_event(doc: dict[str, Any]) -> dict[str, Any]:
                 pass
     if event_id:
         fields["event_id"] = event_id
+    if linux_fields is not None:
+        fields = linux_fields
 
     agent = src.get("agent") or {}
     host = agent.get("name") or str(system.get("computer") or "").split(".")[0] or None
@@ -170,6 +236,7 @@ def normalize_event(doc: dict[str, Any]) -> dict[str, Any]:
             "level": rule.get("level"),
             "description": rule.get("description"),
             "mitre": (rule.get("mitre") or {}).get("id", []),
+            "groups": list(rule.get("groups") or []),
         }
     item["summary"] = summarize(item)
     return item
@@ -206,8 +273,25 @@ def summarize(item: dict[str, Any]) -> str:
         s = f"Ouverture de session {f.get('target_user')} (type {f.get('logon_type')}) depuis {f.get('source_ip')}"
     elif et == "service_installed":
         s = f"Service installé : {f.get('service_name')} ({f.get('service_image')})"
+    elif et == "logon_failed":
+        who = f.get("user") or f.get("target_user") or "?"
+        s = f"Échec d'authentification pour {who} depuis {f.get('source_ip', '?')}"
+    elif et == "session_opened":
+        s = f"Session ouverte pour {f.get('target_user')} (uid {f.get('uid', '?')})"
+    elif et == "privilege_command":
+        s = f"sudo : {f.get('user')} -> {f.get('target_user', 'root')} : {truncate(f.get('command_line'), 300)}"
     else:
         s = f"Événement {et} {f.get('event_id', '')}".strip()
+    # Événements Linux (sshd, auditd, noyau) : champs différents de Sysmon
+    if et == "logon" and not f.get("logon_type"):
+        s = (f"Connexion réussie de {f.get('target_user')} depuis {f.get('source_ip', '?')}"
+             + (f" ({f['auth_method']})" if f.get("auth_method") else ""))
+    elif et == "process_creation" and not f.get("parent_image") and f.get("auid"):
+        s = f"Commande exécutée (auid {f.get('auid')}, uid {f.get('uid')}) : {truncate(f.get('command_line'), 300)}"
+    elif et == "network_connection" and not f.get("image") and f.get("destination_ip"):
+        s = f"Connexion réseau sortante vers {f.get('destination_ip')}:{f.get('destination_port', '?')}"
+    elif et.endswith("_event") and f.get("message"):
+        s = f"{et.removesuffix('_event')} : {truncate(f['message'], 240)}"
     rule = item.get("rule")
     if rule and rule.get("description"):
         s = f"[Alerte {rule.get('id')} niv. {rule.get('level')}] {rule.get('description')} — {s}"
@@ -292,6 +376,22 @@ def build_process_tree(events: list[dict[str, Any]], args: ProcessTreeArgs) -> l
     return result
 
 
+def normalize_vulnerability(doc: dict[str, Any]) -> dict[str, Any]:
+    """Document de wazuh-states-vulnerabilities-* -> élément normalisé."""
+    src = doc.get("_source", doc)
+    vuln = src.get("vulnerability") or {}
+    pkg = src.get("package") or {}
+    score = (vuln.get("score") or {}).get("base")
+    return {
+        "cve": vuln.get("id"), "package": pkg.get("name"), "version": pkg.get("version"), "package_type": pkg.get("type"),
+        "severity": vuln.get("severity"), "score": float(score) if score not in (None, "") else None,
+        "cvss_version": (vuln.get("score") or {}).get("version"), "timestamp": to_iso_utc(vuln.get("detected_at")),
+        "published": vuln.get("published_at"), "description": truncate(vuln.get("description"), 400),
+        "reference": vuln.get("reference"), "host": (src.get("agent") or {}).get("name"),
+        "os": ((src.get("host") or {}).get("os") or {}).get("full"), "raw_ref": doc.get("_id"),
+    }
+
+
 class WazuhIndexerConnector:
     """Requêtes en lecture seule sur l'indexeur Wazuh (API OpenSearch)."""
 
@@ -344,6 +444,12 @@ class WazuhIndexerConnector:
     def ping(self) -> dict[str, Any]:
         data = http_json(self.session, "GET", f"{self.url}/", timeout=5)
         return {"cluster": (data or {}).get("cluster_name"), "version": ((data or {}).get("version") or {}).get("number")}
+
+    def host_vulnerabilities(self, args: Any) -> list[dict[str, Any]]:
+        """État des vulnérabilités d'un agent (module de détection des vulnérabilités, Wazuh 4.8+)."""
+        query = {"size": args.limit, "sort": [{"vulnerability.score.base": {"order": "desc", "unmapped_type": "float"}}],
+                 "query": {"bool": {"filter": [{"term": {"agent.name": args.host.split(".")[0]}}]}}}
+        return [normalize_vulnerability(h) for h in self._search("wazuh-states-vulnerabilities-*", query)]
 
     def search_logs(self, args: SearchLogsArgs) -> dict[str, Any]:
         hits = self._search(args.index, self.build_query(args))

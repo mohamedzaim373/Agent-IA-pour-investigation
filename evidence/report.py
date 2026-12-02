@@ -34,6 +34,9 @@ def render_markdown(report: dict[str, Any], *, evidence: list[Any], investigatio
     w(f"**Verdict** : {VERDICT_FR.get(report.get('verdict'), report.get('verdict'))} "
       f"(confiance {float(report.get('confidence', 0)):.2f})  ")
     w(f"**Gravité** : {SEVERITY_FR.get(report.get('severity'), report.get('severity'))}  ")
+    if report.get("risk"):
+        risk = report["risk"]
+        w(f"**Risque** : {risk.get('score')}/100 ({risk.get('level')}) — {', '.join(risk.get('factors', []))}  ")
     w(f"**Analyste** : {investigation.get('analyst_id')} · **Niveau d'autonomie** : {investigation.get('autonomy_level')}  ")
     w(f"**Début** : {investigation.get('created_at')} · **Fin** : {investigation.get('finished_at') or '-'}  ")
     w(f"**Raison de l'arrêt** : {_md_escape(report.get('stop_reason'))}")
@@ -86,6 +89,34 @@ def render_markdown(report: dict[str, Any], *, evidence: list[Any], investigatio
     w(f"- Comptes : {', '.join(scope.get('users', [])) or '—'}")
     w("")
 
+    corr = report.get("correlation")
+    if corr:
+        w("## Corrélation d'alertes")
+        w("")
+        w(f"**{corr.get('id')}** — séquence `{corr.get('pattern')}`, score {corr.get('score')}/100, "
+          f"vérifiée sur les événements bruts : {'oui' if corr.get('verified') else 'non'} ({', '.join(corr.get('evidence_ids', [])[:4])})")
+        w("")
+        for st in corr.get("steps", []):
+            w(f"- {_md_escape(st.get('label'))} : {st.get('count')} alerte(s), règles {', '.join(st.get('rules', []))}"
+              f"{', ' + ', '.join(st.get('techniques', [])) if st.get('techniques') else ''}")
+        for c in corr.get("verification", []):
+            w(f"- Vérification « {_md_escape(c.get('label'))} » : **{c.get('status')}** — {_md_escape(c.get('detail'))}")
+        w("")
+        w(f"{_md_escape(corr.get('conclusion'))}")
+        w("")
+        w(f"> {_md_escape(corr.get('caveat'))}")
+        w("")
+
+    if report.get("vulnerabilities"):
+        w("## Vulnérabilités de l'hôte (Wazuh, CISA KEV, NVD)")
+        w("")
+        w("| CVE | Paquet | CVSS | KEV | Priorité | Preuves |")
+        w("|---|---|---|---|---|---|")
+        for v in report["vulnerabilities"]:
+            w(f"| {v.get('cve')} | {_md_escape(v.get('package')) or '—'} {_md_escape(v.get('version')) or ''} | {v.get('score') or '—'} "
+              f"| {'oui' if v.get('in_kev') else 'non'} | {v.get('priority') or '—'} | {', '.join(v.get('evidence_ids', []))} |")
+        w("")
+
     if report.get("hypotheses"):
         w("## Hypothèses")
         w("")
@@ -99,6 +130,29 @@ def render_markdown(report: dict[str, Any], *, evidence: list[Any], investigatio
     for r in report.get("recommendations", []) or ["—"]:
         w(f"- {r}")
     w("")
+
+    if report.get("investigation_steps"):
+        w("## Étapes d'investigation recommandées")
+        w("")
+        for st in report["investigation_steps"]:
+            w(f"- {_md_escape(st)}")
+        w("")
+
+    if report.get("related_detections"):
+        w("## Détections équivalentes (base de connaissances)")
+        w("")
+        for d in report["related_detections"]:
+            w(f"- [{_md_escape(d.get('source'))}] {_md_escape(d.get('title'))} ({d.get('evidence_id')})"
+              f"{' — ' + ', '.join(d.get('mitre_ids', [])) if d.get('mitre_ids') else ''}")
+        w("")
+
+    if report.get("references"):
+        w("## Références")
+        w("")
+        for ref in report["references"]:
+            link = f" — {ref.get('url')}" if ref.get("url") else ""
+            w(f"- `{ref.get('doc_id')}` {_md_escape(ref.get('title'))} ({ref.get('role')}, {ref.get('evidence_id')}){link}")
+        w("")
 
     if report.get("detection_rules"):
         w("## Règles de détection proposées (non déployées)")

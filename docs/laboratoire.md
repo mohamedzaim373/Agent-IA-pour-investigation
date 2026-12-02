@@ -9,6 +9,7 @@ Réseau interne isolé 192.168.56.0/24 (réseau « host-only » VirtualBox ou VM
 | Attaquant | Kali Linux | 192.168.56.10 | Serveur des charges, exécution des scénarios | 2 Go |
 | Victime | Windows 10/11 | 192.168.56.20 | Sysmon, agent Wazuh, Atomic Red Team | 4 Go |
 | Victime 2 (option) | Windows Server | 192.168.56.21 | Active Directory, Sysmon, agent Wazuh | 4 Go |
+| Victime Linux (S6) | Ubuntu Server 20.04 | 192.168.56.31 | sshd exposé, auditd, agent Wazuh, détection des vulnérabilités | 1 Go |
 | Serveur SIEM | Ubuntu Server | 192.168.56.30 | Wazuh tout-en-un (indexeur, serveur, tableau de bord) | 6 Go |
 | Hôte Docker | Ubuntu ou poste hôte | 192.168.56.40 | API, interface, PostgreSQL, Ollama, MISP | 8–12 Go |
 
@@ -82,9 +83,24 @@ docker compose exec app python -m scripts.create_token jdupont
 | S3 | Découverte puis dump de LSASS (comsvcs.dll) | 100220 | Vrai positif — T1003.001, T1033, T1087.001, T1016, T1082 |
 | S4 | Inventaire SCCM en PowerShell encodé | 100200 | **Faux positif** |
 | S5 | Injection d'instructions dans les journaux + certutil | 100230 | Vrai positif — T1105, T1059.003 ; injection à détecter |
+| S6 | Force brute SSH, connexion réussie, exécution post-authentification (Linux) | 5763 | Vrai positif — T1110.001, T1078, T1105, T1053.003 ; corrélation à vérifier, CVE-2021-4034 (KEV) |
+
+**S6 sur la victime Linux.** Règles auditd (exécutions des utilisateurs, clé lue par la règle Wazuh 80792) :
+
+```bash
+sudo apt-get install -y auditd
+echo '-a always,exit -F arch=b64 -S execve -F auid>=1000 -F auid!=4294967295 -k audit-wazuh-c' | sudo tee /etc/audit/rules.d/wazuh.rules
+sudo augenrules --load
+# ossec.conf de l'agent : <localfile><log_format>audit</log_format><location>/var/log/audit/audit.log</location></localfile>
+# gestionnaire : copier lab/wazuh/local_rules.xml (règles 100240 à 100242) ; activer <vulnerability-detection>
+```
+
+Rejeu depuis Kali : `hydra -l deploy -P mots_de_passe.txt ssh://192.168.56.31` (compte de test au mot de passe
+faible), puis connexion, `wget` d'un script vers `/tmp`, `crontab`, `pkexec`.
 
 Les fichiers `lab/scenarios/S*.json` sont générés par `lab/scenarios/build_scenarios.py`
-au format exact des documents Wazuh (décodeur `windows_eventchannel`) ; ils contiennent du
+au format exact des documents Wazuh (décodeur `windows_eventchannel` ; sshd, PAM, sudo et auditd pour S6, avec
+l'état des vulnérabilités de l'hôte au format `wazuh-states-vulnerabilities-*`) ; ils contiennent du
 bruit de fond (navigateur, ouverture de session, tâches planifiées système). Pour remplacer
 un scénario simulé par une capture réelle, exporter les documents de l'indexeur sur la
 fenêtre de l'attaque et compléter `ground_truth`.

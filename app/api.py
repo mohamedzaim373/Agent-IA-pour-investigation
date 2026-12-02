@@ -29,6 +29,7 @@ from app.auth import TokenStore
 from app.oidc import AuthError, JwksCache, build_authenticator
 from app.evaluation_service import EvaluationService
 from app.health import HealthChecker
+from app.kb_api import register_kb_routes
 from app.run_manager import RunManager
 from app.views import Views, approval_view, raw_chain
 from config.settings import Settings, load_settings
@@ -145,6 +146,8 @@ def create_app(settings: Settings | None = None, investigator: Investigator | No
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
+        if settings.kb_enabled and settings.kb_auto_index and investigator.kb is not None:
+            investigator.kb.ensure_index(background=True)  # index Qdrant construit en tâche de fond s'il manque
         yield
         manager.shutdown()
 
@@ -239,6 +242,7 @@ def create_app(settings: Settings | None = None, investigator: Investigator | No
                 "llm_model": {"groq": settings.groq_model, "ollama": settings.ollama_model}.get(settings.llm_provider,
                                                                                                "rules-baseline"),
                 "policy_version": investigator.policy.version, "attack_kb": investigator.rag.kb_version,
+                "knowledge_base": (investigator.kb.state.get("status") if investigator.kb is not None else "disabled"),
                 "database": investigator.store.engine.dialect.name, "frontend": (STATIC_DIR / "index.html").exists()}
 
     @api.get("/auth/config")
@@ -540,6 +544,8 @@ def create_app(settings: Settings | None = None, investigator: Investigator | No
             raise HTTPException(status.HTTP_404_NOT_FOUND, "campagne inconnue")
         return run
 
+    register_kb_routes(api, investigator=investigator, queue=queue, current_analyst=current_analyst,
+                       require_actor=require_actor)
     app.include_router(api)
 
     # ------------------------------------------------- interface de l'analyste

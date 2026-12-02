@@ -3,7 +3,8 @@ import type {
   ConnectorHealth, Directive, Enrichment, EvaluationRun, Evidence, Health, Hypothesis, Investigation, InvestigationStatus,
   LabScenario, LaunchRequest, LaunchResult, LevelDecision, LoginResponse, Nature, Observable, Plan, PlanStep, Policy,
   PolicyDecision, RawChainRow, Report, RiskClass, Role, Scenario, Stats, SyncResult, TimelineEvent, TimelineView, ToolCall,
-  Verdict,
+  Verdict, KbStats, KbSearchParams, KbSearchResult, KbDocument, AlertContext, CveInfo, Correlation, CorrelationSummary,
+  HostVulnerability, ReportReference, ReportDetection, ReportVulnerability, ReportRisk, CorrelationInReport,
 } from "@/types/api";
 import { ApiError } from "./errors";
 import { getBaseUrl, getSession, setSession } from "./settings";
@@ -71,6 +72,8 @@ interface RawReport {
   verdict: string; severity: string; confidence: number; summary: string; timeline: RawTimeline[]; techniques: RawTechnique[];
   iocs: RawIoc[]; impacted_scope: { hosts: string[]; users: string[] }; hypotheses: RawHypothesis[]; recommendations: string[];
   detection_rules: string[]; limitations: string[]; stop_reason: string;
+  investigation_steps?: string[]; references?: ReportReference[]; related_detections?: ReportDetection[];
+  vulnerabilities?: ReportVulnerability[]; correlation?: CorrelationInReport | null; risk?: ReportRisk | null;
 }
 interface RawReportEnvelope { investigation_id: string; created_at: string; report: RawReport; markdown: string; validation: Record<string, unknown> }
 interface RawEvent { seq: number; type: string; [k: string]: unknown }
@@ -488,6 +491,8 @@ export const backend = {
       recommendations: r.recommendations, limits: r.limitations, severity: r.severity, confidence: r.confidence,
       ...(typeof final["grounding_ratio"] === "number" ? { grounding: final["grounding_ratio"] } : {}),
       detection_rules: r.detection_rules, markdown: rep.markdown, ...(r.stop_reason ? { stop_reason: r.stop_reason } : {}),
+      investigation_steps: r.investigation_steps ?? [], references: r.references ?? [], related_detections: r.related_detections ?? [],
+      vulnerabilities: r.vulnerabilities ?? [], correlation: r.correlation ?? null, risk: r.risk ?? null,
     };
   },
   reportMarkdown: (id: string) => get<string>(`/investigations/${enc(id)}/report.md`),
@@ -535,5 +540,24 @@ export const backend = {
     const r = await get<{ running: string | null; runs: RawEvalRun[] }>("/evaluations");
     return { running: r.running, runs: r.runs.map(toEvaluation) };
   },
+  // --- Base de connaissances, TI structurée, corrélation ---
+  kbStats: () => get<KbStats>("/kb/stats"),
+  kbSearch: (p: KbSearchParams) => {
+    const qs = new URLSearchParams({ q: p.q, mode: p.mode ?? "hybrid", rerank: String(p.rerank ?? true), k: String(p.k ?? 10) });
+    if (p.collections?.length) qs.set("collections", p.collections.join(","));
+    for (const key of ["source", "mitre_id", "rule_id", "platform", "document_type"] as const) {
+      const v = p[key];
+      if (v) qs.set(key, v);
+    }
+    return get<KbSearchResult>(`/kb/search?${qs.toString()}`);
+  },
+  kbDocument: (id: string) => get<KbDocument>(`/kb/documents/${id.split("/").map(enc).join("/")}`),
+  alertContext: (alertId: string) => post<AlertContext>("/kb/alert-context", { alert_id: alertId }),
+  kbReindex: () => post<{ status: string }>("/kb/reindex", {}),
+  cve: (id: string) => get<CveInfo>(`/ti/cve/${enc(id.trim())}`),
+  hostVulnerabilities: (host: string) => get<{ host: string; items: HostVulnerability[]; in_kev: number }>(`/hosts/${enc(host)}/vulnerabilities`),
+  correlate: (alertId: string, windowMinutes = 120) => post<Correlation>("/correlations", { alert_id: alertId, window_minutes: windowMinutes }),
+  correlations: () => get<CorrelationSummary[]>("/correlations"),
+  correlation: (id: string) => get<Correlation>(`/correlations/${enc(id)}`),
   runEvaluation: (level: AutonomyLevel, scenarios?: string[]) => post<{ id: string }>("/evaluations", { autonomy_level: level, ...(scenarios?.length ? { scenarios } : {}) }),
 };

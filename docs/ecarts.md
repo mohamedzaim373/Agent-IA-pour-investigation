@@ -3,11 +3,11 @@
 | Point du cahier | Réalisation | Justification |
 |---|---|---|
 | PostgreSQL « indispensable » (10.2) | SQLite par défaut, PostgreSQL par `DB_URL` (profil Docker `postgres`) | Même schéma (SQLAlchemy) ; SQLite simplifie le développement et les tests. Le fonctionnement sur PostgreSQL, déclencheurs d'ajout seul compris, est vérifié par `tests/test_postgres.py` |
-| ChromaDB « indispensable » (10.2) | Index en mémoire par défaut ; ChromaDB en option (`VECTOR_STORE=chroma`) | ~2 700 fragments : un index en mémoire suffit et évite un service. La recherche est hybride (BM25 + dense + RRF + reranking), plus robuste qu'une recherche dense seule sur des lignes de commande |
-| Modèle d'embeddings | TF-IDF + LSA par défaut ; sentence-transformers en option (`EMBEDDER=sbert`) | Aucun téléchargement de modèle, déterministe. Rappel@5 ≥ 0,85 sur le jeu de requêtes de `tests/test_rag.py` |
+| ChromaDB « indispensable » (10.2) | **Qdrant** pour la base de connaissances (15 827 documents, 5 collections, embarqué ou serveur) ; l'outil `attack_search` garde son index ATT&CK en mémoire (ChromaDB en option) | Qdrant combine vecteurs denses, vecteurs creux (BM25 avec IDF), filtres de métadonnées et mise à jour incrémentale dans un même index ([rag.md](rag.md)) |
+| Modèle d'embeddings | **BGE** (`BAAI/bge-small-en-v1.5`, ONNX, CPU) + cross-encoder pour la base de connaissances ; TF-IDF + LSA en repli sans réseau et pour `attack_search` | Recherche hybride + reranking : rappel@5 1,00, MRR 0,93 sur 36 requêtes annotées ; la recherche dense seule manque la moitié des identifiants exacts |
 | « Ollama ou API d'un LLM » | Ollama et Groq (API compatible OpenAI) + modèle de référence à règles | Le modèle à règles sert de référence d'évaluation et permet de tout tester sans clé |
-| TI : VirusTotal, AbuseIPDB, OTX | VirusTotal et AbuseIPDB | EF-08 exige au moins deux sources ; OTX s'ajoute comme un connecteur supplémentaire (ENF-06) |
-| Laboratoire : 3 à 5 scénarios réels | 5 scénarios simulés au format Wazuh ; scripts de rejeu fournis | Le laboratoire virtualisé n'était pas disponible dans l'environnement de développement. Le jalon J3 (« une alerte réelle du lab ») reste à démontrer avec `BACKEND=live` |
+| TI : VirusTotal, AbuseIPDB, OTX | VirusTotal, AbuseIPDB, URLhaus, ThreatFox, MalwareBazaar (abuse.ch, clé Auth-Key), CISA KEV, NVD | EF-08 exige au moins deux sources ; OTX s'ajoute comme un connecteur supplémentaire (ENF-06). Les indicateurs sont recherchés exactement, jamais vectorisés |
+| Laboratoire : 3 à 5 scénarios réels | 6 scénarios simulés au format Wazuh (dont S6, Linux) ; scripts de rejeu fournis ; convertisseurs LANL et CIC-IDS2017 | Le laboratoire virtualisé n'était pas disponible dans l'environnement de développement. Le jalon J3 (« une alerte réelle du lab ») reste à démontrer avec `BACKEND=live` |
 | Export PDF ou Markdown (EF-17) | Markdown et JSON ; graphique PNG | Markdown satisfait EF-17 ; le PDF s'obtient par conversion (pandoc) |
 | Configuration réduite à 16 Go (11.2) | Répartition corrigée dans `docs/laboratoire.md` | La somme annoncée (2 + 4 + 6 + 8 Go) dépasse 16 Go |
 | Tactiques ATT&CK | Base v18 (novembre 2026) : *Defense Evasion* est scindée en *Stealth* et *Defense Impairment* | Les anciens noms sont acceptés comme alias dans le filtre par tactique |
@@ -26,3 +26,9 @@
   en usage réel, l'analyste tranche dans l'interface.
 - Le niveau N3 est décrit (outil déclaré, désactivé) mais non implémenté, conformément au
   périmètre.
+- Base de connaissances : le modèle BGE est anglophone (sources anglaises) ; la première indexation complète prend
+  ~30 min sur CPU (les mises à jour sont incrémentales) ; Qdrant embarqué n'accepte qu'un processus : au-delà, utiliser
+  le mode serveur. abuse.ch exige une clé gratuite (`ABUSECH_AUTH_KEY`) depuis 2025.
+- Le modèle à règles ne reconnaît que les comportements Linux listés (téléchargement vers /tmp, script depuis /tmp,
+  crontab, pkexec, force brute) ; sur les extraits LANL convertis, il qualifie correctement le verdict mais rattache peu
+  de techniques : un LLM est attendu pour ces données.

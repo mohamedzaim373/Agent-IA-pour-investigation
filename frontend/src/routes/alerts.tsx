@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
-import { Ban, FilePlus2, Play, Plus, RefreshCw, Search } from "lucide-react";
+import { Ban, FilePlus2, Play, Plus, RefreshCw, Search, Sparkles, Waypoints } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
@@ -226,6 +226,14 @@ function AlertSheet({ alert, onClose, onLaunch, allowed }: { alert: Alert | null
                   "—"
                 )}
               </Field>
+            </div>
+            <div className="mt-4 grid grid-cols-2 gap-2">
+              <Button variant="outline" size="sm" asChild>
+                <Link to="/knowledge" search={{ alert: alert.id }}><Sparkles /> Contexte (base de connaissances)</Link>
+              </Button>
+              <Button variant="outline" size="sm" asChild disabled={!allowed}>
+                <Link to="/correlation" search={{ alert: alert.id }}><Waypoints /> Corréler les alertes liées</Link>
+              </Button>
             </div>
             <div className="mt-5">
               <div className="mb-1 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">JSON brut (donnée non fiable)</div>

@@ -16,7 +16,7 @@ from typing import Any
 from connectors.base import ConnectorError
 from connectors.misp import normalize_attribute
 from connectors.threat_intel import normalize_abuseipdb, normalize_virustotal
-from connectors.wazuh import build_process_tree, matches, normalize_event
+from connectors.wazuh import build_process_tree, matches, normalize_event, normalize_vulnerability
 from gateway.tool_schemas import MispLookupArgs, ProcessTreeArgs, SearchLogsArgs, TiLookupArgs
 
 VERSION = "1.0"
@@ -42,10 +42,12 @@ def lab_dataset() -> dict[str, Any]:
     """Jeu de données du laboratoire simulé : réunion des journaux, IOC MISP et réponses
     de TI de tous les scénarios. Il joue le rôle d'un Wazuh + MISP enregistrés : toute
     alerte (webhook, saisie, file d'alertes) peut y être investiguée."""
-    merged: dict[str, Any] = {"id": "LAB", "name": "Laboratoire simulé", "logs": [], "misp": {}, "threat_intel": {}}
+    merged: dict[str, Any] = {"id": "LAB", "name": "Laboratoire simulé", "logs": [], "misp": {}, "threat_intel": {},
+                              "vulnerabilities": []}
     for sid in list_scenarios():
         sc = load_scenario(sid)
         merged["logs"].extend(sc.get("logs", []))
+        merged["vulnerabilities"].extend(sc.get("vulnerabilities", []))
         for key in ("misp", "threat_intel"):
             for value, data in (sc.get(key) or {}).items():
                 merged[key].setdefault(value, data)
@@ -65,6 +67,7 @@ class SimulationBackend:
         self.events.sort(key=lambda e: e[0].get("timestamp") or "")
         self.misp = {k.lower(): v for k, v in (scenario.get("misp") or {}).items()}
         self.ti = {k.lower(): v for k, v in (scenario.get("threat_intel") or {}).items()}
+        self.vulnerabilities = [normalize_vulnerability(d) for d in scenario.get("vulnerabilities") or []]
 
     def _fault(self, tool: str) -> bool:
         mode = self.faults.get(tool)
@@ -86,7 +89,8 @@ class SimulationBackend:
         return docs[:limit]
 
     def ping(self) -> dict[str, Any]:
-        return {"events": len(self.events), "alerts": sum(1 for _, a in self.events if a)}
+        return {"events": len(self.events), "alerts": sum(1 for _, a in self.events if a),
+                "vulnerabilities": len(self.vulnerabilities)}
 
     # ------------------------------------------------------------------ outils
     def search_logs(self, args: SearchLogsArgs) -> dict[str, Any]:
@@ -103,6 +107,14 @@ class SimulationBackend:
         # Comme le connecteur réel, l'arbre est reconstruit à partir des événements bruts (archives).
         events = [dict(item) for item, is_alert in self.events if not is_alert]
         return {"items": build_process_tree(events, args), "meta": {"backend": "simulation"}}
+
+    def host_vulnerabilities(self, args: Any) -> list[dict[str, Any]]:
+        """Index wazuh-states-vulnerabilities-* enregistré."""
+        if self._fault("host_vulnerabilities"):
+            return []
+        host = args.host.lower().split(".")[0]
+        found = [dict(v) for v in self.vulnerabilities if (v.get("host") or "").lower() == host]
+        return sorted(found, key=lambda v: -(v.get("score") or 0))[: args.limit]
 
     def misp_lookup(self, args: MispLookupArgs) -> dict[str, Any]:
         if self._fault("misp_lookup"):

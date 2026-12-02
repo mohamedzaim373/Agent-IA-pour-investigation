@@ -5,6 +5,7 @@
 #   docker compose --profile ollama up -d             # + LLM local
 #   docker compose --profile misp up -d               # + MISP (base d'IOC)
 #   docker compose --profile keycloak up -d           # + Keycloak (authentification des analystes)
+#   docker compose --profile qdrant up -d             # + Qdrant en mode serveur (KB_QDRANT_URL=http://qdrant:6333)
 #
 # Configuration : copier .env.example en .env et l'adapter. Aucun secret dans ce fichier.
 
@@ -17,7 +18,8 @@ x-agent: &agent
     - path: .env
       required: false
   volumes:
-    - ./investigation_lab:/app/investigation_lab
+    - ./investigation_lab:/app/investigation_lab   # preuves, audit, index Qdrant embarqué (data/qdrant)
+    - models:/app/models                            # modèles BGE et reranker (téléchargés une fois)
   restart: unless-stopped
   networks: [lab]
 
@@ -28,6 +30,18 @@ services:
     command: ["uvicorn", "app.api:app", "--host", "0.0.0.0", "--port", "8000"]
     ports:
       - "8000:8000"
+
+  # Base de connaissances en mode serveur (facultatif : le mode embarqué suffit pour un seul processus).
+  # Collections wazuh_rules, mitre_attack, sigma_rules, incident_response, detection_guides.
+  qdrant:
+    image: ${QDRANT_IMAGE:-qdrant/qdrant:v1.15.0}
+    profiles: [qdrant]
+    volumes:
+      - qdrant:/qdrant/storage
+    ports:
+      - "127.0.0.1:6333:6333"
+    restart: unless-stopped
+    networks: [lab]
 
   postgres:
     image: postgres:16.6-alpine
@@ -147,6 +161,8 @@ networks:
     name: investigator-lab
 
 volumes:
+  models:
+  qdrant:
   pgdata:
   ollama:
   misp-db:

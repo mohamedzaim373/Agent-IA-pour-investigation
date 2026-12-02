@@ -108,10 +108,92 @@ export interface Policy {
   external_whitelist: string[]; tools: PolicyTool[];
   my_role: { role: string; max_autonomy: AutonomyLevel; tools: string[]; can_approve: boolean; can_read_audit: boolean };
 }
+export interface ReportReference { doc_id: string; title: string; source: string; url?: string | null; role: string; evidence_id: string; license?: string | null }
+export interface ReportDetection { doc_id: string; title: string; source: string; url?: string | null; evidence_id: string; mitre_ids: string[]; false_positives?: unknown }
+export interface ReportVulnerability { cve: string; package?: string | null; version?: string | null; score?: number | null; severity?: string | null; in_kev: boolean; priority?: string | null; evidence_ids: string[] }
+export interface ReportRisk { score: number; level: string; factors: string[] }
 export interface Report {
   generated_at: string; summary: string; verdict: string; timeline: TimelineEvent[]; techniques: AttackMapping[];
   iocs: Observable[]; impacted_scope: string[]; recommendations: string[]; limits: string[];
   severity?: string; confidence?: number; grounding?: number; detection_rules?: string[]; markdown?: string; stop_reason?: string;
+  investigation_steps: string[]; references: ReportReference[]; related_detections: ReportDetection[];
+  vulnerabilities: ReportVulnerability[]; correlation?: CorrelationInReport | null; risk?: ReportRisk | null;
+}
+
+// --- Base de connaissances (RAG hybride Qdrant), TI structurée, corrélation ---
+export type KbCollection = "wazuh_rules" | "mitre_attack" | "sigma_rules" | "incident_response" | "detection_guides";
+export interface KbHit {
+  doc_id: string; collection: string; source: string; document_type: string; title: string; rule_id?: string | null;
+  mitre_ids: string[]; tactics: string[]; severity?: string | null; level?: number | null; platforms: string[];
+  source_url?: string | null; license?: string | null; version?: string | null; snippet: string;
+  score: number; rrf: number; dense_rank?: number | null; sparse_rank?: number | null; rerank?: number | null;
+}
+export interface KbSearchParams {
+  q: string; collections?: string[]; source?: string; mitre_id?: string; rule_id?: string; platform?: string;
+  document_type?: string; mode?: "hybrid" | "dense" | "sparse"; rerank?: boolean; k?: number;
+}
+export interface KbSearchResult { query: string; hits: KbHit[]; trace: Record<string, unknown> }
+export interface KbCollectionStats { description: string; indexed: number; documents: number; sources: Record<string, number>; document_types: Record<string, number> }
+export interface KbSource {
+  label: string; documents: number; version?: string | null; commit?: string | null; date?: string | null; url?: string | null;
+  license?: string | null; collections: Record<string, number>; document_types: Record<string, number>;
+}
+export interface KbStats {
+  status: string; error?: string | null; progress: Record<string, { done: number; total: number }>; messages: string[];
+  backend: string; encoder?: string | null; dim?: number | null; reranker?: string | null; built_at?: string | null;
+  fingerprint?: string | null; index_fingerprint?: string | null; collections: Record<string, KbCollectionStats>;
+  sources: Record<string, KbSource>; corpus_generated_at?: string | null; collections_order: string[];
+  ti: { kev: { count: number; ransomware_known: number; catalog_version: string | null; latest_added: string | null };
+        nvd: { count: number; from_api: number; online: boolean }; notice: string; abusech_configured: boolean };
+}
+export interface KbDocument {
+  doc_id: string; collection: string; source: string; document_type: string; title: string; text: string; content?: string;
+  content_format?: string; rule_id?: string; mitre_ids?: string[]; tactics?: string[]; severity?: string; level?: number;
+  platforms?: string[]; tags?: string[]; version?: string; source_url?: string; updated_at?: string; license?: string;
+  extra?: Record<string, unknown>;
+}
+export interface KbEvidenceHit extends KbHit { content?: string; content_format?: string; investigation_steps?: string; phase?: string; playbook?: string }
+export interface AlertContext {
+  alert: { id?: string; rule_id: string; description?: string; level?: number; agent?: string; platform?: string | null };
+  query: string;
+  rule: null | {
+    doc_id: string; rule_id: string; title: string; level: number; mitre_ids: string[]; source_url?: string; content?: string;
+    groups: string[]; frequency?: number | null; timeframe?: number | null; same: string[];
+    conditions: { type: string; name?: string; value: string; negate?: boolean }[]; compliance: string[]; version?: string;
+    parents: { doc_id: string; rule_id: string; title: string; level: number }[]; children: { doc_id: string; rule_id: string; title: string; level: number }[];
+    decoder: null | { doc_id: string; title: string; fields: string[] };
+  };
+  techniques: { doc_id: string; id: string; name: string; title: string; tactics: string[]; origin: string; detection: string[]; data_components: string[]; mitigations: string[]; groups: string[]; source_url?: string }[];
+  detections: Record<string, KbEvidenceHit[]>; procedures: KbEvidenceHit[]; guidance: KbEvidenceHit[]; related_techniques: KbEvidenceHit[];
+  trace: Record<string, unknown>[]; references: { doc_id: string; title: string; source: string; url?: string; role: string }[];
+  elapsed_ms: number; index: { encoder?: string | null; reranker?: string | null };
+}
+export interface CveInfo {
+  cve: string; in_kev: boolean; priority: string; priority_reason: string; summary: string; sources: string[];
+  kev: null | { vendor: string; product: string; name: string; date_added: string; due_date: string; ransomware: string; required_action: string; description: string; cwes: string[] };
+  nvd: null | { description: string; published: string; last_modified: string; cvss: { version?: string; score?: number; severity?: string; vector?: string }; cwe: string[]; references: string[]; source: string; url: string };
+  errors: Record<string, string>;
+}
+export interface CorrelationCheck { check: string; label: string; status: "confirmed" | "partial" | "not_found" | "inconclusive"; detail: string; evidence?: string[] }
+export interface CorrelationStep { name: string; label: string; count: number; first: string | null; last: string | null; rules: string[]; techniques: string[]; alert_refs?: string[] }
+export interface CorrelationInReport {
+  id: string; pattern: string | null; score: number; verified: boolean; entities: { hosts: string[]; source_ips: string[]; users: string[] };
+  tactics: string[]; steps: CorrelationStep[]; verification: CorrelationCheck[]; conclusion: string; caveat: string; evidence_ids: string[];
+}
+export interface CorrelationAlert { raw_ref: string; timestamp: string; host: string; rule_id: string; level: number; description: string; mitre: string[]; summary: string; step: string | null }
+export interface Correlation {
+  id: string; window: { start: string; end: string; minutes: number }; entities: { hosts: string[]; source_ips: string[]; users: string[] };
+  alerts: CorrelationAlert[]; candidates: number; patterns: { id: string; name: string; steps: CorrelationStep[]; completeness: number }[];
+  best_pattern: string | null; verification: CorrelationCheck[]; verified: boolean; score: number; severity: string; tactics: string[];
+  conclusion: string; caveat: string; alert_id?: string | null; created_at?: string; analyst_id?: string;
+}
+export interface CorrelationSummary {
+  id: string; created_at: string; analyst_id: string; alert_id: string | null; pattern: string | null; score: number; verified: boolean;
+  alerts: number; severity?: string; entities?: Correlation["entities"]; conclusion?: string;
+}
+export interface HostVulnerability {
+  cve: string; package: string; version: string; severity: string; score: number | null; in_kev: boolean; kev_due_date?: string | null;
+  ransomware?: string | null; priority: string; priority_reason: string; description?: string; timestamp?: string | null;
 }
 export interface ConnectorHealth { name: string; role: string; detail: string; status: "ok" | "degrade" | "hors_ligne"; latency_ms: number; last_check: string }
 export interface Health { status: string; backend: string; llm: string; llm_model: string; policy_version: string; attack_kb: string; database: string; auth: "token" | "keycloak" | "mixed" }

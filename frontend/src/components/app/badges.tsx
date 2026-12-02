@@ -152,8 +152,8 @@ export function ConnectorDot({ status, className }: { status: ConnectorHealth["s
 
 /** Catégorie visuelle d'un outil, alignée sur les couleurs des schémas du projet. */
 export function toolTone(tool: string): Tone {
-  if (tool === "search_logs" || tool === "get_alert_context" || tool === "get_process_tree") return "collecte";
-  if (tool === "attack_search") return "agent";
+  if (tool === "search_logs" || tool === "get_alert_context" || tool === "get_process_tree" || tool === "correlate_alerts" || tool === "host_vulnerabilities") return "collecte";
+  if (tool === "attack_search" || tool === "knowledge_search" || tool === "wazuh_rule_lookup") return "agent";
   if (tool === "isolate_host") return "attaque";
   return "ti";
 }

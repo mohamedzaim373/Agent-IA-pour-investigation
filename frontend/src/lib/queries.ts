@@ -19,6 +19,14 @@ export const qk = {
   evaluations: (s: string) => [s, "evaluations"] as const,
   labScenarios: (s: string) => [s, "lab-scenarios"] as const,
   health: (s: string) => [s, "health"] as const,
+  kbStats: (s: string) => [s, "kb-stats"] as const,
+  kbSearch: (s: string, p: unknown) => [s, "kb-search", p] as const,
+  kbDoc: (s: string, id: string) => [s, "kb-doc", id] as const,
+  alertContext: (s: string, id: string) => [s, "alert-context", id] as const,
+  correlations: (s: string) => [s, "correlations"] as const,
+  correlation: (s: string, id: string) => [s, "correlation", id] as const,
+  cve: (s: string, id: string) => [s, "cve", id] as const,
+  hostVulns: (s: string, host: string) => [s, "host-vulns", host] as const,
 };
 
 export function useMode() {
@@ -238,6 +246,68 @@ export function useRunEvaluation() {
     onSuccess: (r) => {
       toast.success(`Campagne ${r.id} lancée.`);
       void qc.invalidateQueries({ queryKey: qk.evaluations(mode) });
+    },
+    onError: (e) => toast.error(errorMessage(e)),
+  });
+}
+
+// --- Base de connaissances, TI structurée, corrélation ---
+export const useKbStats = () => {
+  const { mode, enabled } = useMode();
+  return useQuery({
+    queryKey: qk.kbStats(mode), queryFn: () => api.kbStats(), enabled,
+    refetchInterval: (q) => (q.state.data?.status === "indexing" ? 3_000 : 30_000),
+  });
+};
+export const useKbSearch = (p: import("@/types/api").KbSearchParams | null) => {
+  const { mode, enabled } = useMode();
+  return useQuery({ queryKey: qk.kbSearch(mode, p), queryFn: () => api.kbSearch(p!), enabled: enabled && !!p && p.q.trim().length >= 2 });
+};
+export const useKbDocument = (id: string | null) => {
+  const { mode, enabled } = useMode();
+  return useQuery({ queryKey: qk.kbDoc(mode, id ?? ""), queryFn: () => api.kbDocument(id!), enabled: enabled && !!id });
+};
+export const useAlertContext = (alertId: string | null) => {
+  const { mode, enabled } = useMode();
+  return useQuery({ queryKey: qk.alertContext(mode, alertId ?? ""), queryFn: () => api.alertContext(alertId!), enabled: enabled && !!alertId });
+};
+export const useCve = (id: string | null) => {
+  const { mode, enabled } = useMode();
+  return useQuery({ queryKey: qk.cve(mode, id ?? ""), queryFn: () => api.cve(id!), enabled: enabled && !!id, retry: false });
+};
+export const useHostVulnerabilities = (host: string | null) => {
+  const { mode, enabled } = useMode();
+  return useQuery({ queryKey: qk.hostVulns(mode, host ?? ""), queryFn: () => api.hostVulnerabilities(host!), enabled: enabled && !!host, retry: false });
+};
+export const useCorrelations = () => {
+  const { mode, enabled } = useMode();
+  return useQuery({ queryKey: qk.correlations(mode), queryFn: () => api.correlations(), enabled });
+};
+export const useCorrelation = (id: string | null) => {
+  const { mode, enabled } = useMode();
+  return useQuery({ queryKey: qk.correlation(mode, id ?? ""), queryFn: () => api.correlation(id!), enabled: enabled && !!id });
+};
+export function useCorrelate() {
+  const qc = useQueryClient();
+  const { mode } = useMode();
+  return useMutation({
+    mutationFn: ({ alertId, windowMinutes }: { alertId: string; windowMinutes: number }) => api.correlate(alertId, windowMinutes),
+    onSuccess: (c) => {
+      qc.setQueryData(qk.correlation(mode, c.id), c);
+      void qc.invalidateQueries({ queryKey: qk.correlations(mode) });
+      void qc.invalidateQueries({ queryKey: [mode, "audit"] });
+    },
+    onError: (e) => toast.error(errorMessage(e)),
+  });
+}
+export function useKbReindex() {
+  const qc = useQueryClient();
+  const { mode } = useMode();
+  return useMutation({
+    mutationFn: () => api.kbReindex(),
+    onSuccess: () => {
+      toast.success("Reconstruction de l'index lancée");
+      void qc.invalidateQueries({ queryKey: qk.kbStats(mode) });
     },
     onError: (e) => toast.error(errorMessage(e)),
   });

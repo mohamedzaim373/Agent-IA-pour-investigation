@@ -118,6 +118,46 @@ class ImpactedScope(_Model):
     users: list[str] = Field(default_factory=list)
 
 
+class Reference(_Model):
+    """Document de la base de connaissances utilisé (règle, technique, détection, procédure)."""
+
+    doc_id: str
+    title: str = ""
+    source: str = ""
+    url: str | None = None
+    role: str = ""
+    evidence_id: str = ""
+    license: str | None = None
+
+
+class RelatedDetection(_Model):
+    doc_id: str
+    title: str = ""
+    source: str = ""
+    url: str | None = None
+    evidence_id: str = ""
+    mitre_ids: list[str] = Field(default_factory=list)
+    false_positives: Any = None
+
+
+class VulnerabilityFinding(_Model):
+    cve: str
+    package: str | None = None
+    version: str | None = None
+    score: float | None = None
+    severity: str | None = None
+    in_kev: bool = False
+    priority: str | None = None
+    kev: dict[str, Any] | None = None
+    evidence_ids: list[str] = Field(default_factory=list)
+
+
+class Risk(_Model):
+    score: int = 0
+    level: str = "low"
+    factors: list[str] = Field(default_factory=list)
+
+
 class InvestigationReport(_Model):
     investigation_id: str = ""
     alert_summary: str = ""
@@ -134,6 +174,13 @@ class InvestigationReport(_Model):
     detection_rules: list[str] = Field(default_factory=list)  # règles Sigma proposées (EF-12), non déployées
     limitations: list[str] = Field(default_factory=list)
     stop_reason: str = ""
+    # Base de connaissances (RAG hybride), TI structurée et corrélation
+    investigation_steps: list[str] = Field(default_factory=list)
+    references: list[Reference] = Field(default_factory=list)
+    related_detections: list[RelatedDetection] = Field(default_factory=list)
+    vulnerabilities: list[VulnerabilityFinding] = Field(default_factory=list)
+    correlation: dict[str, Any] | None = None
+    risk: Risk | None = None
 
     _c = field_validator("confidence", mode="before")(_clamp)
 
@@ -176,4 +223,9 @@ REPORT_JSON_SHAPE = {
     "recommendations": ["..."],
     "detection_rules": ["règle Sigma YAML proposée (non déployée)"],
     "limitations": ["..."],
+    "investigation_steps": ["étape recommandée à l'analyste (issue d'une procédure ou d'un guide cité, avec EV-xxx)"],
+    "references": [{"doc_id": "wazuh:rule:5712", "title": "...", "source": "Wazuh", "role": "règle déclenchée",
+                    "evidence_id": "EV-001"}],
+    "vulnerabilities": [{"cve": "CVE-...", "package": "...", "score": 7.8, "in_kev": True, "evidence_ids": ["EV-020"]}],
+    "risk": {"score": "0..100", "level": "low | medium | high | critical", "factors": ["..."]},
 }

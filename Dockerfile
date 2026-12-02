@@ -25,15 +25,21 @@ RUN pip install -r requirements.txt
 COPY . .
 COPY --from=frontend /build/app/static ./app/static
 
+# Modèles de la base de connaissances (BGE + reranker, ~240 Mo) intégrés à l'image si le réseau le permet ;
+# sinon ils sont téléchargés au premier démarrage, ou remplacés par les modèles sans réseau (LSA, lexical).
+ARG PRELOAD_MODELS=1
+ENV KB_MODELS_DIR=/app/models HF_HUB_DISABLE_PROGRESS_BARS=1
+RUN if [ "$PRELOAD_MODELS" = "1" ]; then python -m rag.kb models || echo "modèles non préchargés (réseau)"; fi
+
 # Utilisateur sans privilèges ; seules les données d'exécution sont inscriptibles.
 RUN useradd --create-home --uid 1000 investigator \
-    && mkdir -p /app/investigation_lab/data /app/investigation_lab/runs \
-    && chown -R investigator:investigator /app/investigation_lab
+    && mkdir -p /app/investigation_lab/data /app/investigation_lab/runs /app/models \
+    && chown -R investigator:investigator /app/investigation_lab /app/models
 USER investigator
 
 EXPOSE 8000
 
-HEALTHCHECK --interval=30s --timeout=5s --start-period=60s --retries=3 \
+HEALTHCHECK --interval=30s --timeout=5s --start-period=120s --retries=3 \
     CMD python -c "import urllib.request; urllib.request.urlopen('http://localhost:8000/api/health', timeout=4)" || exit 1
 
 CMD ["uvicorn", "app.api:app", "--host", "0.0.0.0", "--port", "8000"]

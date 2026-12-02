@@ -4,7 +4,8 @@
 //
 // Variables : BASE_URL, ANALYST_TOKEN (jdupont), AUDITOR_TOKEN (aaudit), SHOTS_DIR.
 // Prérequis : Playwright pour Node (npm i -g playwright && npx playwright install chromium).
-// Le service doit démarrer sur une base neuve en BACKEND=simulation (file de 5 alertes).
+// Le service doit démarrer sur une base neuve en BACKEND=simulation (file des alertes du laboratoire simulé :
+// une alerte par scénario S1 à S5, 19 pour le scénario Linux S6).
 const { chromium } = require("playwright");
 const fs = require("fs");
 const path = require("path");
@@ -41,12 +42,16 @@ async function waitText(page, text, timeout = 30000) {
   page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
   page.on("pageerror", (e) => errors.push(String(e)));
 
+  // Nombre d'alertes attendu : lu dans l'API (aucune valeur figée)
+  const expectedAlerts = (await (await fetch(BASE + "/api/alerts?status=new", { headers: { Authorization: "Bearer " + TOK } })).json()).length;
+  const expectedScenarios = (await (await fetch(BASE + "/api/scenarios", { headers: { Authorization: "Bearer " + TOK } })).json()).length;
+
   // 1. Connexion et tableau de bord
   await login(page, TOK);
   await waitText(page, "Alertes à traiter");
   await page.waitForFunction(() => !document.body.innerText.includes("Alertes à traiter\n…"));
   const statAlerts = await page.locator("text=Alertes à traiter").locator("xpath=..").innerText();
-  ok("connexion par jeton et tableau de bord", statAlerts.includes("5"), statAlerts.replace(/\n/g, " "));
+  ok("connexion par jeton et tableau de bord", statAlerts.includes(String(expectedAlerts)), statAlerts.replace(/\n/g, " "));
   await waitText(page, "Laboratoire simulé".toLowerCase().replace("l", "l")).catch(() => {});
   await page.screenshot({ path: path.join(W, "shots", "01-dashboard.png") });
   ok("titre de l'onglet", (await page.title()).startsWith("Tableau de bord"), await page.title());
@@ -54,9 +59,10 @@ async function waitText(page, text, timeout = 30000) {
   // 2. File d'alertes et lancement depuis une alerte (niveau par défaut N1)
   await page.click("nav >> text=Alertes");
   await page.waitForURL("**/alerts");
-  await page.locator("tbody tr").first().waitFor();
-  const rows = await page.locator("tbody tr").count();
-  ok("file d'alertes servie par le serveur", rows === 5, `${rows} alertes`);
+  const alertTable = page.locator("table", { has: page.locator("th", { hasText: "Horodatage" }) });
+  await alertTable.locator("tbody tr").first().waitFor();
+  const rows = await alertTable.locator("tbody tr").count();
+  ok("file d'alertes servie par le serveur", rows === expectedAlerts, `${rows} alertes`);
   const s1 = page.locator("tbody tr", { hasText: "S1-alert-013" });
   await s1.getByRole("button", { name: "Lancer" }).click();
   await page.getByRole("dialog").getByText("Niveau d'autonomie").waitFor();
@@ -186,7 +192,7 @@ async function waitText(page, text, timeout = 30000) {
   await page.getByRole("button", { name: "Lancer une campagne" }).waitFor({ timeout: 120000 });
   await waitText(page, "Résultats par scénario");
   const evalRows = await page.locator("text=Résultats par scénario").locator("xpath=ancestor::section").locator("tbody tr").count();
-  ok("campagne d'évaluation", evalRows === 5, `${evalRows} scénarios`);
+  ok("campagne d'évaluation", evalRows === expectedScenarios, `${evalRows} scénarios`);
   await page.screenshot({ path: path.join(W, "shots", "13-evaluation.png"), fullPage: true });
 
   // 11. Audit en tant qu'auditeur : vérification locale + serveur

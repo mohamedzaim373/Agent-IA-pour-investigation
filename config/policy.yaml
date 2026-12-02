@@ -36,7 +36,7 @@ autonomy:
 # Classes de risque (GP-01). Une action « action » n'est jamais exécutée
 # automatiquement ; une action irréversible est toujours refusée.
 risk_classes:
-  read_internal: "Lecture de sources internes au laboratoire (SIEM, MISP, ATT&CK)."
+  read_internal: "Lecture de sources internes (SIEM, MISP, base de connaissances, catalogues KEV / NVD)."
   read_external: "Lecture de services externes : expose des observables à un tiers."
   action: "Modification de l'état d'un système (confinement, blocage)."
 
@@ -73,7 +73,7 @@ tools:
     risk: read_external
     enabled: true
     description: "Réputation d'un observable auprès de services de Threat Intelligence."
-    allowed_providers: [virustotal, abuseipdb]
+    allowed_providers: [virustotal, abuseipdb, urlhaus, threatfox, malwarebazaar]
     # Les observables internes (IP RFC1918, noms d'hôte et comptes du domaine)
     # ne sortent jamais du laboratoire (GP-08).
     forbid_internal_observables: true
@@ -88,6 +88,46 @@ tools:
     max_calls: 20
     timeout_s: 10
 
+  wazuh_rule_lookup:
+    risk: read_internal
+    enabled: true
+    description: "Règle Wazuh exacte (XML, conditions, fréquence, parents, décodeur, MITRE) depuis la base de connaissances."
+    max_calls: 10
+    timeout_s: 10
+
+  knowledge_search:
+    risk: read_internal
+    enabled: true
+    description: "Recherche hybride (dense BGE + BM25 + RRF + reranking) dans Qdrant : Wazuh, ATT&CK, Sigma, Elastic, Splunk, NIST, procédures."
+    max_k: 10
+    max_calls: 15
+    timeout_s: 30
+
+  cve_lookup:
+    risk: read_internal
+    enabled: true
+    # Catalogue CISA KEV et fiches NVD en base locale ; l'API NVD n'est interrogée qu'avec un
+    # identifiant CVE public (aucune donnée interne ne sort).
+    description: "Fiche d'une CVE : exploitation avérée (CISA KEV) et CVSS (NVD)."
+    max_calls: 10
+    timeout_s: 20
+
+  host_vulnerabilities:
+    risk: read_internal
+    enabled: true
+    description: "Vulnérabilités d'un hôte (wazuh-states-vulnerabilities-*), priorisées avec KEV."
+    max_results: 200
+    max_calls: 5
+    timeout_s: 20
+
+  correlate_alerts:
+    risk: read_internal
+    enabled: true
+    description: "Corrélation des alertes (hôte, IP, compte, fenêtre) et vérification de la séquence sur les événements bruts."
+    max_window_minutes: 1440
+    max_calls: 5
+    timeout_s: 30
+
   isolate_host:
     risk: action
     enabled: false        # niveau N3 décrit mais non implémenté
@@ -100,8 +140,8 @@ tools:
 # Budgets par investigation (GP-05)
 # ---------------------------------------------------------------------------
 budgets:
-  max_steps: 30
-  max_tool_calls: 45
+  max_steps: 36
+  max_tool_calls: 55
   max_tokens: 120000
   max_duration_s: 600
   # Arrêt sur blocage : nombre d'appels refusés ou en erreur consécutifs.

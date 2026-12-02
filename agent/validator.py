@@ -73,6 +73,9 @@ def _ts_close(entry_ts: str, evidence: list[Any]) -> bool | None:
     return any(abs((target - s).total_seconds()) <= TIMESTAMP_TOLERANCE_S for s in stamps)
 
 
+KB_TOOLS = {"wazuh_rule_lookup", "knowledge_search"}
+
+
 def validate_report(
     report: InvestigationReport,
     evidence: dict[str, Any],
@@ -159,6 +162,22 @@ def validate_report(
         if not any(str(c.value).lower() in str(evidence[v].excerpt).lower() for v in valid):
             add(Issue("warning", path, "les preuves citées ne mentionnent pas cet IOC"))
 
+    # Références de la base de connaissances : chaque document cité doit avoir été renvoyé par un outil
+    for ref in report.references:
+        path = f"référence {ref.doc_id}"
+        ev = evidence.get(ref.evidence_id)
+        if ev is None:
+            add(Issue("error", path, f"preuve inexistante : {ref.evidence_id or '—'}"))
+        elif ev.tool not in KB_TOOLS or (ev.excerpt or {}).get("doc_id") != ref.doc_id:
+            add(Issue("error", path, "le document cité n'a pas été renvoyé par la base de connaissances dans cette preuve"))
+    for v in report.vulnerabilities:
+        path = f"vulnérabilité {v.cve}"
+        valid = check_ids(path, v.evidence_ids)
+        if not valid:
+            add(Issue("error", path, "vulnérabilité sans preuve"))
+        elif not any(v.cve.upper() in str(evidence[x].excerpt).upper() for x in valid):
+            add(Issue("warning", path, "les preuves citées ne mentionnent pas cette CVE"))
+
     if report.verdict == "true_positive" and observed == 0:
         add(Issue("error", "verdict", "vrai positif sans aucun fait observé étayé"))
     return res
@@ -214,6 +233,23 @@ def enforce_grounding(
         if c.verdict != "unknown" and not c.evidence_ids:
             changes.append(f"IOC {c.value} : verdict « {c.verdict} » ramené à « unknown » (aucune preuve)")
             c.verdict = "unknown"
+
+    kept_refs = []
+    for ref in r.references:
+        ev = evidence.get(ref.evidence_id)
+        if ev is not None and ev.tool in KB_TOOLS and (ev.excerpt or {}).get("doc_id") == ref.doc_id:
+            kept_refs.append(ref)
+        else:
+            changes.append(f"référence {ref.doc_id} retirée (non renvoyée par la base de connaissances)")
+    r.references = kept_refs
+    kept_vulns = []
+    for v in r.vulnerabilities:
+        v.evidence_ids = [x for x in v.evidence_ids if x in evidence]
+        if v.evidence_ids:
+            kept_vulns.append(v)
+        else:
+            changes.append(f"vulnérabilité {v.cve} retirée (aucune preuve)")
+    r.vulnerabilities = kept_vulns
 
     if r.verdict == "true_positive" and not any(e.kind == "observed" for e in r.timeline):
         changes.append("verdict ramené à « à approfondir » : aucun fait observé étayé")

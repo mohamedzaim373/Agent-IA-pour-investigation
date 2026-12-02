@@ -1,0 +1,13 @@
+100,U12@DOM1,U12@DOM1,C17,C586,NTLM,Network,LogOn,Success
+101,U12@DOM1,U12@DOM1,C17,C586,NTLM,Network,LogOff,Success
+150,ANONYMOUS LOGON@C586,ANONYMOUS LOGON@C586,C1250,C586,NTLM,Network,LogOn,Fail
+151,U7@DOM1,U7@DOM1,C99,C586,Kerberos,Network,LogOn,Fail
+152,U7@DOM1,U7@DOM1,C99,C586,Kerberos,Network,LogOn,Fail
+153,U7@DOM1,U7@DOM1,C99,C586,Kerberos,Network,LogOn,Fail
+154,U7@DOM1,U7@DOM1,C99,C586,Kerberos,Network,LogOn,Fail
+155,U7@DOM1,U7@DOM1,C99,C586,Kerberos,Network,LogOn,Fail
+156,U7@DOM1,U7@DOM1,C99,C586,Kerberos,Network,LogOn,Fail
+157,U7@DOM1,U7@DOM1,C99,C586,Kerberos,Network,LogOn,Fail
+158,U7@DOM1,U7@DOM1,C99,C586,Kerberos,Network,LogOn,Fail
+170,U7@DOM1,U7@DOM1,C99,C586,Kerberos,RemoteInteractive,LogOn,Success
+200,U3@DOM1,U3@DOM1,C5,C625,Kerberos,Interactive,LogOn,Success

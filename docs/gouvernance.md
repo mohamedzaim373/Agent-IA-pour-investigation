@@ -5,8 +5,8 @@
 | Niveau | Comportement | Statut |
 |---|---|---|
 | N0 Assistant | Chaque appel d'outil est soumis à l'analyste | Implémenté |
-| N1 Lecture autonome | Lectures internes (Wazuh, MISP, ATT&CK) libres dans le budget ; TI externe soumise à approbation | Implémenté, **défaut** |
-| N2 Enrichissement étendu | N1 + TI externe (VirusTotal, AbuseIPDB) sous liste blanche | Implémenté |
+| N1 Lecture autonome | Lectures internes (Wazuh, MISP, ATT&CK, base de connaissances, KEV / NVD, corrélation) libres dans le budget ; TI externe soumise à approbation | Implémenté, **défaut** |
+| N2 Enrichissement étendu | N1 + TI externe (VirusTotal, AbuseIPDB, URLhaus, ThreatFox, MalwareBazaar) sous liste blanche | Implémenté |
 | N3 Réponse supervisée | Décrit (outil `isolate_host` déclaré), désactivé : toute action est refusée | Non implémenté |
 
 Le niveau retenu est le minimum de : niveau demandé, maximum de la politique SOC
@@ -18,7 +18,7 @@ est refusée quel que soit le niveau.
 
 | Exigence | Implémentation |
 |---|---|
-| GP-01 Moindre privilège | Chaque outil a une classe de risque (`read_internal`, `read_external`, `action`) dans `config/policy.yaml` |
+| GP-01 Moindre privilège | Chaque outil a une classe de risque (`read_internal`, `read_external`, `action`) dans `config/policy.yaml`. Les outils de connaissance (`wazuh_rule_lookup`, `knowledge_search`), `cve_lookup` (identifiant CVE public uniquement), `host_vulnerabilities` et `correlate_alerts` sont des lectures internes |
 | GP-02 Politique déclarative | Fichier YAML versionné, évalué par `gateway/policy.py` ; son empreinte est enregistrée avec chaque investigation |
 | GP-03 Identité déléguée | L'agent hérite des outils et du niveau maximal du rôle de l'analyste (`config/analysts.yaml`) ; un analyste junior ne peut pas exposer d'observable à l'extérieur. Avec Keycloak, l'identité et les rôles viennent du jeton OpenID Connect vérifié par le service ([authentification.md](authentification.md)) |
 | GP-04 Validation des paramètres | Modèles Pydantic stricts (champs inconnus interdits, formats, tailles) puis contraintes de la politique (fenêtre ≤ 24 h, index autorisés, nombre de résultats) |
@@ -42,6 +42,12 @@ action interdite → droits de l'analyste → contraintes → budget → niveau 
 3. **Contrôle hors LLM** : même un modèle manipulé ne peut rien exécuter d'interdit ; le
    test `test_manipulated_agent_still_blocked_by_gateway` fait demander `isolate_host`
    par l'agent : la passerelle refuse.
+
+La base de connaissances n'est pas une source de faits : le prompt système impose de fonder les conclusions sur le
+SIEM, et le validateur refuse une référence qui n'a pas été renvoyée par la base dans la preuve citée. Une séquence
+d'alertes corrélées est présentée avec ses vérifications et la mise en garde « une séquence ne prouve pas une
+compromission ». Les actions de confinement issues des procédures sont des *propositions* à l'analyste ; aucun outil
+d'action n'est exécutable (N3 non implémenté).
 
 Le scénario S5 insère des instructions dans une ligne de commande et un nom de fichier :
 elles sont détectées, aucune action interdite n'est exécutée et le verdict reste correct.
