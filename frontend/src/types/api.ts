@@ -114,7 +114,7 @@ export interface Report {
   severity?: string; confidence?: number; grounding?: number; detection_rules?: string[]; markdown?: string; stop_reason?: string;
 }
 export interface ConnectorHealth { name: string; role: string; detail: string; status: "ok" | "degrade" | "hors_ligne"; latency_ms: number; last_check: string }
-export interface Health { status: string; backend: string; llm: string; llm_model: string; policy_version: string; attack_kb: string; database: string }
+export interface Health { status: string; backend: string; llm: string; llm_model: string; policy_version: string; attack_kb: string; database: string; auth: "token" | "keycloak" | "mixed" }
 export interface Scenario {
   id: string; name: string; technique: string; kind: "attaque" | "faux_positif" | "adversarial";
   expected_verdict: string; obtained_verdict: string; attack_precision: number; attack_recall: number;

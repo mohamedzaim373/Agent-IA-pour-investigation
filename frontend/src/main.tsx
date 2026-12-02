@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client";
 import { QueryClient } from "@tanstack/react-query";
 import { RouterProvider, createRouter } from "@tanstack/react-router";
 import { ApiError } from "@/lib/errors";
+import { initAuth } from "@/lib/auth";
 import { routeTree } from "./routeTree.gen";
 import "./styles.css";
 
@@ -25,8 +26,12 @@ declare module "@tanstack/react-router" {
   }
 }
 
-createRoot(document.getElementById("root")!).render(
-  <StrictMode>
-    <RouterProvider router={router} />
-  </StrictMode>,
-);
+// La session (retour de Keycloak, session SSO existante) est établie avant le premier rendu,
+// pour que le garde de navigation ne renvoie pas un analyste déjà connecté vers /login.
+void initAuth().finally(() => {
+  createRoot(document.getElementById("root")!).render(
+    <StrictMode>
+      <RouterProvider router={router} />
+    </StrictMode>,
+  );
+});

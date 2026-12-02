@@ -1,0 +1,181 @@
+{
+  "realm": "soc",
+  "displayName": "SOC Investigator",
+  "enabled": true,
+  "sslRequired": "external",
+  "registrationAllowed": false,
+  "loginWithEmailAllowed": true,
+  "resetPasswordAllowed": false,
+  "bruteForceProtected": true,
+  "failureFactor": 5,
+  "permanentLockout": false,
+  "maxFailureWaitSeconds": 900,
+  "accessTokenLifespan": 300,
+  "ssoSessionIdleTimeout": 1800,
+  "ssoSessionMaxLifespan": 36000,
+  "passwordPolicy": "length(12) and notUsername",
+  "internationalizationEnabled": true,
+  "supportedLocales": [
+    "fr",
+    "en"
+  ],
+  "defaultLocale": "fr",
+  "clients": [
+    {
+      "clientId": "soc-investigator",
+      "name": "SOC Investigator — interface de l'analyste",
+      "description": "Application unifiée (interface React + API FastAPI). Client public : flux Authorization Code + PKCE.",
+      "enabled": true,
+      "publicClient": true,
+      "protocol": "openid-connect",
+      "standardFlowEnabled": true,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": false,
+      "frontchannelLogout": true,
+      "rootUrl": "${SOC_APP_URL:http://localhost:8000}",
+      "baseUrl": "/",
+      "redirectUris": [
+        "${SOC_APP_URL:http://localhost:8000}/*",
+        "http://localhost:5173/*"
+      ],
+      "webOrigins": [
+        "+"
+      ],
+      "attributes": {
+        "pkce.code.challenge.method": "S256",
+        "post.logout.redirect.uris": "${SOC_APP_URL:http://localhost:8000}/*##http://localhost:5173/*"
+      },
+      "protocolMappers": [
+        {
+          "name": "audience soc-investigator",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "consentRequired": false,
+          "config": {
+            "included.client.audience": "soc-investigator",
+            "id.token.claim": "false",
+            "access.token.claim": "true",
+            "introspection.token.claim": "true"
+          }
+        }
+      ],
+      "defaultClientScopes": [
+        "web-origins",
+        "acr",
+        "profile",
+        "roles",
+        "basic",
+        "email"
+      ]
+    }
+  ],
+  "roles": {
+    "client": {
+      "soc-investigator": [
+        {
+          "name": "analyst",
+          "description": "Analyste SOC : lance, suit, valide et corrige les investigations",
+          "clientRole": true
+        },
+        {
+          "name": "soc_manager",
+          "description": "Responsable SOC : approuve, lit tout l'audit",
+          "clientRole": true
+        },
+        {
+          "name": "auditor",
+          "description": "Auditeur / RSSI : lecture seule des rapports et du journal d'audit",
+          "clientRole": true
+        },
+        {
+          "name": "junior",
+          "description": "Analyste junior : pas d'exposition d'observables à l'extérieur",
+          "clientRole": true
+        }
+      ]
+    }
+  },
+  "users": [
+    {
+      "username": "jdupont",
+      "firstName": "Jeanne",
+      "lastName": "Dupont",
+      "email": "jdupont@lab.local",
+      "emailVerified": true,
+      "enabled": true,
+      "credentials": [
+        {
+          "type": "password",
+          "value": "${SOC_DEMO_PASSWORD}",
+          "temporary": false
+        }
+      ],
+      "clientRoles": {
+        "soc-investigator": [
+          "analyst"
+        ]
+      }
+    },
+    {
+      "username": "mmanager",
+      "firstName": "Mehdi",
+      "lastName": "Manager",
+      "email": "mmanager@lab.local",
+      "emailVerified": true,
+      "enabled": true,
+      "credentials": [
+        {
+          "type": "password",
+          "value": "${SOC_DEMO_PASSWORD}",
+          "temporary": false
+        }
+      ],
+      "clientRoles": {
+        "soc-investigator": [
+          "soc_manager"
+        ]
+      }
+    },
+    {
+      "username": "aaudit",
+      "firstName": "Amal",
+      "lastName": "Audit",
+      "email": "aaudit@lab.local",
+      "emailVerified": true,
+      "enabled": true,
+      "credentials": [
+        {
+          "type": "password",
+          "value": "${SOC_DEMO_PASSWORD}",
+          "temporary": false
+        }
+      ],
+      "clientRoles": {
+        "soc-investigator": [
+          "auditor"
+        ]
+      }
+    },
+    {
+      "username": "jjunior",
+      "firstName": "Jamal",
+      "lastName": "Junior",
+      "email": "jjunior@lab.local",
+      "emailVerified": true,
+      "enabled": true,
+      "credentials": [
+        {
+          "type": "password",
+          "value": "${SOC_DEMO_PASSWORD}",
+          "temporary": false
+        }
+      ],
+      "clientRoles": {
+        "soc-investigator": [
+          "junior"
+        ]
+      }
+    }
+  ]
+}

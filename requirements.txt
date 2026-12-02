@@ -12,6 +12,9 @@ PyYAML==6.0.4
 python-dotenv==1.2.4
 SQLAlchemy==2.1.9
 psycopg[binary]==3.3.2
+# Authentification OpenID Connect (Keycloak)
+PyJWT[crypto]==2.15.1
+cryptography==51.0.0
 # Service (l'interface React est construite dans frontend/ et servie par FastAPI)
 fastapi==0.165.0
 uvicorn[standard]==0.54.0

@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from "react";
 import type { User } from "@/types/api";
 
-export interface Session { token: string; user: User }
+export interface Session { token: string; user: User; provider?: "token" | "keycloak" }
 const KEYS = { base: "soc.apiBase", session: "soc.session", theme: "soc.theme" } as const;
 // Application unifiée : l'API est servie par le même processus, sous /api (même origine, pas de CORS).
 const DEFAULT_BASE = (import.meta.env["VITE_API_BASE_URL"] as string | undefined) ?? "/api";
@@ -28,7 +28,11 @@ export const getBaseUrl = () => (read(KEYS.base) || DEFAULT_BASE).replace(/\/$/,
 export const setBaseUrl = (url: string) => write(KEYS.base, url.trim() || null);
 export const getTheme = (): "dark" | "light" => (read(KEYS.theme) === "light" ? "light" : "dark");
 export const setTheme = (t: "dark" | "light") => write(KEYS.theme, t);
+/** Session Keycloak : gardée en mémoire seulement (le jeton n'est jamais écrit dans le navigateur). */
+let memorySession: Session | null = null;
+
 export function getSession(): Session | null {
+  if (memorySession) return memorySession;
   const raw = read(KEYS.session);
   if (!raw) return null;
   try {
@@ -37,13 +41,16 @@ export function getSession(): Session | null {
     return null;
   }
 }
-export const setSession = (s: Session | null) => write(KEYS.session, s ? JSON.stringify(s) : null);
+export function setSession(s: Session | null, persist = true) {
+  memorySession = persist ? null : s;
+  write(KEYS.session, persist && s ? JSON.stringify(s) : null);
+}
 
 export interface SettingsSnapshot { baseUrl: string; session: Session | null; theme: "dark" | "light" }
 let cacheKey = "";
 let cache: SettingsSnapshot = { baseUrl: DEFAULT_BASE, session: null, theme: "dark" };
 function snapshot(): SettingsSnapshot {
-  const key = [read(KEYS.base), read(KEYS.session), read(KEYS.theme)].join("§");
+  const key = [read(KEYS.base), memorySession ? `mem:${memorySession.user.analyst_id ?? ""}` : read(KEYS.session), read(KEYS.theme)].join("§");
   if (key !== cacheKey) {
     cacheKey = key;
     cache = { baseUrl: getBaseUrl(), session: getSession(), theme: getTheme() };

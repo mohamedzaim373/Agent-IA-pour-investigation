@@ -1,10 +1,11 @@
 import { useState, type FormEvent } from "react";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
-import { KeyRound, ShieldCheck } from "lucide-react";
+import { KeyRound, LogIn, ShieldCheck } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { api, errorMessage } from "@/lib/api";
+import { authConfig, keycloakEnabled, keycloakError, loginWithKeycloak } from "@/lib/auth";
 import { useHealth } from "@/lib/queries";
 import { setSession } from "@/lib/settings";
 
@@ -30,7 +31,7 @@ function LoginPage() {
     setPending(true);
     try {
       const res = await api.login(token.trim());
-      setSession({ token: res.access_token, user: res.user });
+      setSession({ token: res.access_token, user: res.user, provider: "token" });
       void navigate({ to: "/" });
     } catch (err) {
       setError(errorMessage(err));
@@ -75,30 +76,53 @@ function LoginPage() {
             <p className="mt-1 text-sm text-muted-foreground">Interface authentifiée de l'analyste (ENF-05).</p>
           </div>
 
-          <div className="space-y-1.5">
-            <Label htmlFor="token">Jeton d'accès</Label>
-            <Input id="token" type="password" autoComplete="off" value={token} onChange={(e) => setToken(e.target.value)} className="font-mono" autoFocus />
-            <p className="text-xs text-muted-foreground">
-              Délivré sur le serveur : <code className="font-mono">python -m scripts.create_token jdupont</code>. Vos droits (outils, niveau d'autonomie, validation, audit) viennent
-              de <code className="font-mono">config/analysts.yaml</code>.
-            </p>
-          </div>
-
-          {error ? (
+          {keycloakEnabled() ? (
+            <div className="space-y-2">
+              <Button type="button" className="w-full" onClick={() => loginWithKeycloak("/")}>
+                <LogIn /> Se connecter avec Keycloak
+              </Button>
+              <p className="text-xs text-muted-foreground">
+                Authentification unique du SOC (realm <span className="font-mono">{authConfig().keycloak?.realm}</span>). Vos droits viennent de vos rôles Keycloak
+                (analyst, soc_manager, auditor, junior), appliqués par la politique du service.
+              </p>
+            </div>
+          ) : null}
+          {authConfig().mode !== "token" && keycloakError() ? (
             <p role="alert" className="rounded border border-attaque/40 bg-attaque/10 px-3 py-2 text-sm text-attaque-fg">
-              {error}
+              Keycloak injoignable : {keycloakError()}
             </p>
           ) : null}
 
-          <Button type="submit" className="w-full" disabled={pending}>
-            <KeyRound /> {pending ? "Connexion…" : "Se connecter"}
-          </Button>
+          {authConfig().mode !== "keycloak" ? (
+            <>
+              {authConfig().mode === "mixed" ? <div className="text-center text-xs text-muted-foreground">ou avec un jeton de service</div> : null}
+              <div className="space-y-1.5">
+                <Label htmlFor="token">Jeton d'accès</Label>
+                <Input id="token" type="password" autoComplete="off" value={token} onChange={(e) => setToken(e.target.value)} className="font-mono" autoFocus={authConfig().mode === "token"} />
+                <p className="text-xs text-muted-foreground">
+                  Délivré sur le serveur : <code className="font-mono">python -m scripts.create_token jdupont</code>. Vos droits viennent de{" "}
+                  <code className="font-mono">config/analysts.yaml</code>.
+                </p>
+              </div>
+
+              {error ? (
+                <p role="alert" className="rounded border border-attaque/40 bg-attaque/10 px-3 py-2 text-sm text-attaque-fg">
+                  {error}
+                </p>
+              ) : null}
+
+              <Button type="submit" variant={keycloakEnabled() ? "outline" : "default"} className="w-full" disabled={pending}>
+                <KeyRound /> {pending ? "Connexion…" : "Se connecter avec le jeton"}
+              </Button>
+            </>
+          ) : null}
 
           <div className="rounded-md border px-3 py-2.5 text-xs text-muted-foreground">
             {health.data ? (
               <>
                 Service en ligne · sources : <span className="font-medium text-foreground">{health.data.backend === "simulation" ? "laboratoire simulé" : "Wazuh réel"}</span> · LLM :{" "}
-                <span className="font-medium text-foreground">{health.data.llm}</span> · politique v{health.data.policy_version}
+                <span className="font-medium text-foreground">{health.data.llm}</span> · politique v{health.data.policy_version} · authentification :{" "}
+                <span className="font-medium text-foreground">{authConfig().mode}</span>
               </>
             ) : health.error ? (
               <span className="text-attaque-fg">{errorMessage(health.error)}</span>

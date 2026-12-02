@@ -101,9 +101,15 @@ interface RawEvalRun {
 // Requêtes HTTP
 // ---------------------------------------------------------------------------
 
+/** Fournisseur du jeton d'accès : jeton saisi (mode token) ou jeton Keycloak rafraîchi (src/lib/auth.ts). */
+let tokenProvider: () => Promise<string | undefined> = async () => getSession()?.token || undefined;
+export function setTokenProvider(fn: () => Promise<string | undefined>) {
+  tokenProvider = fn;
+}
+
 async function http<T>(method: "GET" | "POST", path: string, body?: unknown, token?: string): Promise<T> {
   const headers: Record<string, string> = { Accept: "application/json" };
-  const tok = token ?? getSession()?.token;
+  const tok = token ?? (await tokenProvider());
   if (tok) headers["Authorization"] = `Bearer ${tok}`;
   if (body !== undefined) headers["Content-Type"] = "application/json";
   let res: Response;
@@ -113,8 +119,14 @@ async function http<T>(method: "GET" | "POST", path: string, body?: unknown, tok
     throw new ApiError(0, `Service injoignable (${getBaseUrl()}). Vérifiez que « uvicorn app.api:app » est lancé.`);
   }
   if (res.status === 401) {
-    if (!token) setSession(null);
-    throw new ApiError(401, "Jeton absent ou invalide : reconnectez-vous.");
+    if (!token) setSession(null, getSession()?.provider !== "keycloak");
+    let detail = "jeton absent ou invalide";
+    try {
+      detail = ((await res.json()) as { detail?: string }).detail ?? detail;
+    } catch {
+      /* corps non JSON */
+    }
+    throw new ApiError(401, `Authentification refusée : ${detail}. Reconnectez-vous.`);
   }
   if (!res.ok) {
     let detail = res.statusText;

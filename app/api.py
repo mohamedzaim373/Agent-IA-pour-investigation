@@ -26,6 +26,7 @@ from agent.entities import AlertFormatError
 from agent.runner import Investigator
 from app.alerts import AlertQueue
 from app.auth import TokenStore
+from app.oidc import AuthError, JwksCache, build_authenticator
 from app.evaluation_service import EvaluationService
 from app.health import HealthChecker
 from app.run_manager import RunManager
@@ -118,10 +119,21 @@ def policy_view(policy: Any, analyst: AnalystIdentity) -> dict[str, Any]:
     }
 
 
-def create_app(settings: Settings | None = None, investigator: Investigator | None = None) -> FastAPI:
+def create_app(settings: Settings | None = None, investigator: Investigator | None = None,
+               jwks: JwksCache | None = None) -> FastAPI:
     settings = settings or load_settings()
     investigator = investigator or Investigator(settings)
     tokens = TokenStore(settings.data_dir / "tokens.json")
+
+    def session_opened(identity: AnalystIdentity, claims: dict[str, Any]) -> None:
+        investigator.audit.append(
+            investigation_id=None, actor=identity.actor, event_type="session_start", decision="keycloak",
+            reason=f"connexion de {identity.name} ({identity.role})",
+            details={"provider": "keycloak", "sid": claims.get("sid"), "roles": identity.role.split("+"),
+                     "auth_time": claims.get("auth_time"), "acr": claims.get("acr")},
+        )
+
+    auth = build_authenticator(settings, investigator.identities, tokens, on_new_session=session_opened, jwks=jwks)
     queue = AlertQueue(settings.database_url)
     manager = RunManager(investigator)
     views = Views(investigator, manager, queue)
@@ -148,15 +160,12 @@ def create_app(settings: Settings | None = None, investigator: Investigator | No
 
     # ------------------------------------------------------------ sécurité
     def current_analyst(authorization: str | None = Header(default=None)) -> AnalystIdentity:
-        token = authorization.split(" ", 1)[1] if authorization and authorization.lower().startswith("bearer ") else None
-        analyst_id = tokens.verify(token)
-        if analyst_id is None:
-            raise HTTPException(status.HTTP_401_UNAUTHORIZED, "jeton absent ou invalide",
-                                headers={"WWW-Authenticate": "Bearer"})
+        token = authorization.split(" ", 1)[1].strip() if authorization and authorization.lower().startswith("bearer ") else None
         try:
-            return investigator.identities.get(analyst_id)
-        except KeyError as exc:
-            raise HTTPException(status.HTTP_403_FORBIDDEN, str(exc)) from exc
+            return auth.authenticate(token)
+        except AuthError as exc:
+            headers = {"WWW-Authenticate": "Bearer"} if exc.status == 401 else None
+            raise HTTPException(exc.status, str(exc), headers=headers) from exc
 
     def require_actor(analyst: AnalystIdentity) -> None:
         if not analyst.tools:
@@ -226,11 +235,16 @@ def create_app(settings: Settings | None = None, investigator: Investigator | No
     # ----------------------------------------------------------- général
     @api.get("/health")
     def get_health() -> dict[str, Any]:
-        return {"status": "ok", "backend": settings.backend, "llm": settings.llm_provider,
+        return {"status": "ok", "backend": settings.backend, "llm": settings.llm_provider, "auth": settings.auth_mode,
                 "llm_model": {"groq": settings.groq_model, "ollama": settings.ollama_model}.get(settings.llm_provider,
                                                                                                "rules-baseline"),
                 "policy_version": investigator.policy.version, "attack_kb": investigator.rag.kb_version,
                 "database": investigator.store.engine.dialect.name, "frontend": (STATIC_DIR / "index.html").exists()}
+
+    @api.get("/auth/config")
+    def auth_config() -> dict[str, Any]:
+        """Mode de connexion de l'interface (public : aucun secret, client Keycloak public + PKCE)."""
+        return auth.public_config(settings)
 
     @api.get("/health/connectors")
     def connectors(force: bool = False, _: AnalystIdentity = Depends(current_analyst)) -> list[dict[str, Any]]:

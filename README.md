@@ -86,6 +86,20 @@ docker compose --profile misp up -d                  # + MISP
 docker compose exec app python -m scripts.create_token jdupont
 ```
 
+### Authentification (Keycloak)
+
+`AUTH_MODE=token` (défaut) : jetons délivrés par `scripts.create_token`. `AUTH_MODE=keycloak` : connexion des
+analystes par Keycloak (OpenID Connect, PKCE) ; les rôles Keycloak `analyst`, `soc_manager`, `auditor`, `junior`
+donnent les droits définis dans `config/analysts.yaml`. `AUTH_MODE=mixed` accepte les deux.
+
+```bash
+# .env : AUTH_MODE=keycloak, KEYCLOAK_URL=http://localhost:8081, KEYCLOAK_INTERNAL_URL=http://keycloak:8080,
+#        KEYCLOAK_ADMIN_PASSWORD=…, SOC_DEMO_PASSWORD=… (12 caractères minimum)
+docker compose --profile keycloak up -d --build      # realm « soc » importé : comptes jdupont, mmanager, aaudit, jjunior
+```
+
+Détails, contrôles des jetons et mise en exploitation : [docs/authentification.md](docs/authentification.md).
+
 ### L'interface de l'analyste
 
 | Écran | Ce qu'il permet (toutes les données viennent du service) |
@@ -163,6 +177,7 @@ voir [docs/evaluation.md](docs/evaluation.md).
 | EF-16 à EF-18 : interface, export, suivi temps réel | `frontend/`, `app/api.py`, `app/views.py` | `test_api.py`, `frontend/e2e/parcours-analyste.cjs` |
 | EF-19, EF-20 : validation humaine, correction, arrêt manuel | `gateway/approval.py`, `app/run_manager.py` | `test_approval_flow_at_n0`, `test_directive_reaches_the_agent`, `test_manual_stop` |
 | GP-01 à GP-08 : moindre privilège, politique, identité, schémas, budgets, secrets, injection, confidentialité | `gateway/` | `test_gateway.py`, `test_policy.py`, `test_injection.py`, `test_privacy.py` |
+| ENF-05, GP-03 : interface authentifiée, identité déléguée (Keycloak ou jetons) | `app/oidc.py`, `config/keycloak/` | `test_oidc.py`, `frontend/e2e/connexion-keycloak.cjs` |
 | GT-01 à GT-05 : journalisation, chaînage, preuve ↔ audit, approbations, versions | `gateway/audit.py`, `evidence/store.py`, `gateway/run_metadata.py` | `test_audit_chain.py`, `test_scenario_verdict_and_traceability` |
 | ENF-01 à ENF-08 | voir [docs/evaluation.md](docs/evaluation.md) | `evaluation/run_eval.py` |
 

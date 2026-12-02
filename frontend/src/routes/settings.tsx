@@ -12,6 +12,7 @@ import { api } from "@/lib/api";
 import { qk, useConnectors, useHealth, useMode } from "@/lib/queries";
 import { ROLE_LABEL, fmtDateTime } from "@/lib/labels";
 import { setBaseUrl, setTheme, useSettings } from "@/lib/settings";
+import { accountUrl, authConfig } from "@/lib/auth";
 import { ConnectorDot } from "@/components/app/badges";
 import { ErrorState, Field, LoadingRows, PageHeader, Panel } from "@/components/app/common";
 
@@ -68,6 +69,23 @@ function SettingsPage() {
               <Field label="Session">
                 {session ? `${session.user.name} (${session.user.analyst_id}) · ${ROLE_LABEL[session.user.role]}` : "—"}
               </Field>
+              <Field label="Authentification">
+                <span className="font-mono">
+                  {health.data.auth === "token" ? "jetons de service" : health.data.auth === "keycloak" ? "Keycloak (OpenID Connect)" : "Keycloak + jetons de service"}
+                </span>
+              </Field>
+              {authConfig().keycloak ? (
+                <Field label="Realm Keycloak">
+                  <span className="font-mono">
+                    {authConfig().keycloak?.realm} · {authConfig().keycloak?.url}
+                  </span>
+                  {session?.provider === "keycloak" && accountUrl() ? (
+                    <a href={accountUrl() ?? "#"} target="_blank" rel="noreferrer" className="ml-2 text-primary hover:underline">
+                      Mon compte
+                    </a>
+                  ) : null}
+                </Field>
+              ) : null}
             </div>
           )}
           <form

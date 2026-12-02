@@ -242,12 +242,36 @@ class IdentityDirectory:
     def __init__(self, data: dict[str, Any]):
         self.roles: dict[str, dict[str, Any]] = data.get("roles", {})
         self.analysts: dict[str, dict[str, Any]] = data.get("analysts", {})
+        # Identités authentifiées par un fournisseur externe (Keycloak), enregistrées à la
+        # connexion : l'agent et la passerelle les retrouvent comme les identités du fichier.
+        self._external: dict[str, AnalystIdentity] = {}
 
     @classmethod
     def load(cls, path: str | Path) -> "IdentityDirectory":
         return cls(yaml.safe_load(Path(path).read_text(encoding="utf-8")))
 
+    def register(self, identity: AnalystIdentity) -> None:
+        self._external[identity.analyst_id] = identity
+
+    def from_roles(self, analyst_id: str, name: str, roles: list[str] | set[str]) -> AnalystIdentity:
+        """Identité dont les droits sont l'union des rôles reconnus (rôles Keycloak → config/analysts.yaml)."""
+        known = sorted(r for r in set(roles) if r in self.roles)
+        if not known:
+            raise KeyError(f"aucun rôle SOC attribué à {analyst_id} (rôles attendus : {', '.join(sorted(self.roles))})")
+        defs = [self.roles[r] for r in known]
+        return AnalystIdentity(
+            analyst_id=analyst_id,
+            name=name or analyst_id,
+            role="+".join(known),
+            max_autonomy=max((d.get("max_autonomy", "N0") for d in defs), key=level_rank),
+            tools=frozenset(t for d in defs for t in d.get("tools", [])),
+            can_approve=any(d.get("can_approve", False) for d in defs),
+            can_read_audit=any(d.get("can_read_audit", False) for d in defs),
+        )
+
     def get(self, analyst_id: str) -> AnalystIdentity:
+        if analyst_id in self._external:
+            return self._external[analyst_id]
         info = self.analysts.get(analyst_id)
         if info is None:
             raise KeyError(f"analyste inconnu : {analyst_id}")

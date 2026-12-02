@@ -4,6 +4,7 @@
 #   docker compose --profile postgres up -d           # + PostgreSQL pour les preuves et l'audit
 #   docker compose --profile ollama up -d             # + LLM local
 #   docker compose --profile misp up -d               # + MISP (base d'IOC)
+#   docker compose --profile keycloak up -d           # + Keycloak (authentification des analystes)
 #
 # Configuration : copier .env.example en .env et l'adapter. Aucun secret dans ce fichier.
 
@@ -51,6 +52,34 @@ services:
       - ollama:/root/.ollama
     ports:
       - "11434:11434"
+    restart: unless-stopped
+    networks: [lab]
+
+  # ------------------------------------------------------------ Keycloak
+  # Authentification des analystes (OpenID Connect). Le realm « soc » (client public
+  # soc-investigator, rôles analyst / soc_manager / auditor / junior, comptes de
+  # démonstration) est importé au premier démarrage depuis config/keycloak/.
+  # Côté application : AUTH_MODE=keycloak, KEYCLOAK_URL (adresse vue par le navigateur)
+  # et KEYCLOAK_INTERNAL_URL=http://keycloak:8080 (adresse vue par le service).
+  keycloak:
+    image: ${KEYCLOAK_IMAGE:-quay.io/keycloak/keycloak:26.5.0}
+    profiles: [keycloak]
+    command: ["start-dev", "--import-realm", "--http-port", "8080"]
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:-}
+      # Émetteur des jetons fixé à l'adresse publique, quelle que soit l'adresse d'appel.
+      KC_HOSTNAME: ${KEYCLOAK_URL:-http://localhost:8081}
+      KC_HOSTNAME_BACKCHANNEL_DYNAMIC: "true"
+      KC_HEALTH_ENABLED: "true"
+      # Valeurs injectées dans config/keycloak/soc-realm.json à l'import.
+      SOC_APP_URL: ${SOC_APP_URL:-http://localhost:8000}
+      SOC_DEMO_PASSWORD: ${SOC_DEMO_PASSWORD:-}
+    volumes:
+      - ./config/keycloak:/opt/keycloak/data/import:ro
+      - keycloak-data:/opt/keycloak/data/h2
+    ports:
+      - "8081:8080"
     restart: unless-stopped
     networks: [lab]
 
@@ -122,3 +151,4 @@ volumes:
   ollama:
   misp-db:
   misp-files:
+  keycloak-data:

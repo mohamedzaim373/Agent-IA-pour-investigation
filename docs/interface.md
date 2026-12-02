@@ -12,7 +12,7 @@ chargée (`config/policy.yaml`) et, pour une enquête en cours, le fil d'événe
 
 | Écran | Routes utilisées |
 |---|---|
-| Connexion | `GET /api/me` (jeton délivré par `python -m scripts.create_token <analyste>`), `GET /api/health` |
+| Connexion | `GET /api/auth/config` (mode token, keycloak ou mixed), Keycloak (Authorization Code + PKCE) ou jeton `scripts.create_token`, `GET /api/me`, `GET /api/health` — voir [authentification.md](authentification.md) |
 | Tableau de bord | `GET /api/stats`, `GET /api/investigations`, `GET /api/alerts?status=new`, `GET /api/health/connectors` |
 | Alertes | `GET /api/alerts` (filtres niveau, hôte, recherche, statut), `POST /api/alerts/sync` (lecture de `wazuh-alerts-*`), `POST /api/alerts` (alerte collée ou saisie), `POST /api/alerts/{id}/dismiss`, `GET /api/scenarios`, `POST /api/investigations` (`alert_id`, `scenario_id` ou `alert`), `GET /api/policy` |
 | Investigation | `GET /api/investigations/{id}`, `…/events?after=` (toutes les 2 s), `…/plan`, `…/hypotheses`, `…/observables`, `…/tool-calls`, `…/timeline`, `…/attack`, `…/evidence/{EV}`, `…/report`, `…/report.md`, `POST …/directives`, `POST …/stop`, `GET /api/audit/{id}` |

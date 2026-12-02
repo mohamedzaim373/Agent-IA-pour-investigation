@@ -6,7 +6,8 @@ import {
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { ROLE_LABEL } from "@/lib/labels";
 import { useApprovals, useConnectors, useHealth } from "@/lib/queries";
-import { getSession, setSession, setTheme, useSettings } from "@/lib/settings";
+import { getSession, setTheme, useSettings } from "@/lib/settings";
+import { accountUrl, logout } from "@/lib/auth";
 import { cn } from "@/lib/utils";
 import { ConnectorDot } from "./badges";
 import { EvidenceProvider } from "./evidence";
@@ -134,13 +135,26 @@ function Header() {
           <div className="flex items-center gap-3 border-l pl-4">
             <div className="text-right leading-tight">
               <div className="text-sm font-medium">{session.user.name}</div>
-              <div className="text-[11px] text-muted-foreground">{ROLE_LABEL[session.user.role]}</div>
+              <div className="text-[11px] text-muted-foreground">
+                {ROLE_LABEL[session.user.role]}
+                {session.provider === "keycloak" ? " · Keycloak" : ""}
+              </div>
             </div>
+            {session.provider === "keycloak" && accountUrl() ? (
+              <a
+                href={accountUrl() ?? "#"}
+                target="_blank"
+                rel="noreferrer"
+                className="text-[11px] text-muted-foreground hover:text-foreground hover:underline"
+                title="Compte Keycloak : mot de passe, double authentification, sessions"
+              >
+                Mon compte
+              </a>
+            ) : null}
             <button
               type="button"
               onClick={() => {
-                setSession(null);
-                void navigate({ to: "/login" });
+                void logout().then(() => navigate({ to: "/login" }));
               }}
               className="inline-flex size-8 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground"
               aria-label="Se déconnecter"

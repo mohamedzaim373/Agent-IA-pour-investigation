@@ -58,6 +58,9 @@ class HealthChecker:
             self._probe("ATT&CK (RAG)", "Base MITRE ATT&CK et recherche hybride", self._rag),
             self._probe(f"LLM ({s.llm_provider})", "Raisonnement de l'agent (planification, rapport)", self._llm),
         ]
+        if s.auth_mode in {"keycloak", "mixed"}:
+            results.append(self._probe("Keycloak", f"Authentification des analystes (realm {s.keycloak_realm}, OpenID Connect)",
+                                       self._keycloak))
         with self._lock:
             self._cache = (time.monotonic(), results)
         return results
@@ -94,6 +97,17 @@ class HealthChecker:
     def _rag(self) -> str:
         rag = self.inv.rag
         return f"{len(rag.techniques)} techniques, {rag.kb_version}, {rag.embedder_name}"
+
+    def _keycloak(self) -> str:
+        s = self.inv.settings
+        base = (s.keycloak_internal_url or s.keycloak_url).rstrip("/")
+        resp = requests.get(f"{base}/realms/{s.keycloak_realm}/.well-known/openid-configuration", timeout=5,
+                            verify=s.keycloak_verify_tls)
+        resp.raise_for_status()
+        issuer = resp.json().get("issuer")
+        if issuer != s.keycloak_issuer:
+            return f"!émetteur {issuer} différent de l'attendu {s.keycloak_issuer} (vérifier KEYCLOAK_URL)"
+        return f"realm {s.keycloak_realm} joignable, émetteur {issuer}"
 
     def _llm(self) -> str:
         s = self.inv.settings

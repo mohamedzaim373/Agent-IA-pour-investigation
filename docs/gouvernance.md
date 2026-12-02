@@ -20,7 +20,7 @@ est refusée quel que soit le niveau.
 |---|---|
 | GP-01 Moindre privilège | Chaque outil a une classe de risque (`read_internal`, `read_external`, `action`) dans `config/policy.yaml` |
 | GP-02 Politique déclarative | Fichier YAML versionné, évalué par `gateway/policy.py` ; son empreinte est enregistrée avec chaque investigation |
-| GP-03 Identité déléguée | L'agent hérite des outils et du niveau maximal du rôle de l'analyste (`config/analysts.yaml`) ; un analyste junior ne peut pas exposer d'observable à l'extérieur |
+| GP-03 Identité déléguée | L'agent hérite des outils et du niveau maximal du rôle de l'analyste (`config/analysts.yaml`) ; un analyste junior ne peut pas exposer d'observable à l'extérieur. Avec Keycloak, l'identité et les rôles viennent du jeton OpenID Connect vérifié par le service ([authentification.md](authentification.md)) |
 | GP-04 Validation des paramètres | Modèles Pydantic stricts (champs inconnus interdits, formats, tailles) puis contraintes de la politique (fenêtre ≤ 24 h, index autorisés, nombre de résultats) |
 | GP-05 Budgets | Par outil et global : appels, étapes, jetons, durée ; arrêt sur blocage |
 | GP-06 Secrets isolés | Les clés sont lues dans `.env` par `config/settings.py` et détenues par les connecteurs ; elles n'apparaissent ni dans les prompts, ni dans les paramètres d'outils, ni dans l'audit |

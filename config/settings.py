@@ -91,6 +91,26 @@ class Settings:
     webhook_token: str = field(default="", repr=False)
     webhook_analyst: str = "soc-duty"
 
+    # --- Authentification de l'interface et de l'API ---
+    # token : jetons délivrés par scripts.create_token ; keycloak : OpenID Connect (Keycloak) ;
+    # mixed : les deux (jetons pour les scripts, Keycloak pour les analystes).
+    auth_mode: str = "token"
+    keycloak_url: str = ""            # adresse publique (navigateur, émetteur des jetons)
+    keycloak_internal_url: str = ""   # adresse vue par le service (JWKS) ; défaut : keycloak_url
+    keycloak_realm: str = "soc"
+    keycloak_client_id: str = "soc-investigator"
+    keycloak_audience: str = ""       # défaut : keycloak_client_id
+    keycloak_verify_tls: bool = True
+
+    @property
+    def keycloak_issuer(self) -> str:
+        return f"{self.keycloak_url.rstrip('/')}/realms/{self.keycloak_realm}"
+
+    @property
+    def keycloak_jwks_url(self) -> str:
+        base = (self.keycloak_internal_url or self.keycloak_url).rstrip("/")
+        return f"{base}/realms/{self.keycloak_realm}/protocol/openid-connect/certs"
+
     @property
     def database_url(self) -> str:
         return self.db_url or f"sqlite:///{self.data_dir / 'investigator.db'}"
@@ -138,6 +158,13 @@ def load_settings(**overrides) -> Settings:
         vector_store=_env("VECTOR_STORE", "memory").lower(),
         webhook_token=_env("WEBHOOK_TOKEN"),
         webhook_analyst=_env("WEBHOOK_ANALYST", "soc-duty"),
+        auth_mode=_env("AUTH_MODE", "token").lower(),
+        keycloak_url=_env("KEYCLOAK_URL"),
+        keycloak_internal_url=_env("KEYCLOAK_INTERNAL_URL"),
+        keycloak_realm=_env("KEYCLOAK_REALM", "soc"),
+        keycloak_client_id=_env("KEYCLOAK_CLIENT_ID", "soc-investigator"),
+        keycloak_audience=_env("KEYCLOAK_AUDIENCE"),
+        keycloak_verify_tls=_env_bool("KEYCLOAK_VERIFY_TLS", True),
     )
     values.update(overrides)
     return Settings(**values)
