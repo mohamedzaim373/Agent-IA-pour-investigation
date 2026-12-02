@@ -19,7 +19,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from agent.entities import normalize_alert
-from agent.graph import AgentContext, build_graph
+from agent.graph import AgentContext, RunControl, build_graph
 from agent.llm import make_llm
 from agent.llm.base import BaseLLM
 from config.settings import Settings, load_settings
@@ -76,14 +76,31 @@ class Investigator:
         self.llm_factory = llm_factory
 
     # ---------------------------------------------------------- connecteurs
+    _lab = None
+
+    def lab_backend(self):
+        """Laboratoire simulé (tous les scénarios réunis), construit une fois."""
+        from connectors.simulation import SimulationBackend, lab_dataset
+
+        if Investigator._lab is None:
+            Investigator._lab = SimulationBackend(lab_dataset())
+        return Investigator._lab
+
+    def siem(self):
+        """Source des alertes : le laboratoire simulé ou l'indexeur Wazuh réel."""
+        s = self.settings
+        if s.backend == "simulation":
+            return self.lab_backend()
+        from connectors.wazuh import WazuhIndexerConnector
+
+        return WazuhIndexerConnector(s.wazuh_indexer_url, s.wazuh_user, s.wazuh_password, s.wazuh_verify_tls)
+
     def build_connectors(self, scenario: dict[str, Any] | None) -> tuple[dict[str, Callable], dict[str, Any], str]:
         s = self.settings
         if s.backend == "simulation":
             from connectors.simulation import SimulationBackend
 
-            if scenario is None:
-                raise ValueError("le backend de simulation nécessite un scénario (BACKEND=live pour le laboratoire)")
-            sim = SimulationBackend(scenario)
+            sim = SimulationBackend(scenario) if scenario is not None else self.lab_backend()
             executors = {"search_logs": sim.search_logs, "get_process_tree": sim.get_process_tree,
                          "misp_lookup": sim.misp_lookup, "ti_lookup": sim.ti_lookup}
             connectors = {"simulation": sim}
@@ -122,6 +139,9 @@ class Investigator:
         on_event: Callable[[dict[str, Any]], None] | None = None,
         directives: "queue.Queue[dict[str, Any]] | None" = None,
         investigation_id: str | None = None,
+        control: RunControl | None = None,
+        usage: BudgetUsage | None = None,
+        metadata_extra: dict[str, Any] | None = None,
     ) -> InvestigationOutcome:
         alert_item = normalize_alert(alert)
         analyst = self.identities.get(analyst_id)
@@ -140,6 +160,9 @@ class Investigator:
         metadata["autonomy"] = {"requested": autonomy_level, "effective": level, "notes": notes}
         if scenario:
             metadata["scenario"] = scenario.get("id")
+        if metadata_extra:
+            metadata.update(metadata_extra)
+        control = control or RunControl()
 
         self.store.create_investigation(inv_id, analyst_id=analyst_id, autonomy_level=level, alert=alert_item,
                                         metadata=metadata)
@@ -152,13 +175,14 @@ class Investigator:
         on_event({"type": "run_start", "investigation_id": inv_id, "level": level, "notes": notes,
                   "alert": alert_item.get("summary")})
 
-        usage = BudgetUsage()
+        usage = usage or BudgetUsage()
         gateway = ToolGateway(policy=self.policy, executors=executors, audit=self.audit, analyst=analyst, level=level,
                               investigation_id=inv_id, approver=approver, identities=self.identities, usage=usage,
                               on_event=lambda e: on_event(dict(e, investigation_id=inv_id)))
         ctx = AgentContext(investigation_id=inv_id, alert=alert_item, gateway=gateway, llm=llm, store=self.store,
                            audit=self.audit, rag=self.rag, policy=self.policy, pseudonymizer=pseudonymizer,
-                           on_event=on_event, directives=directives or queue.Queue(), backend=backend)
+                           on_event=on_event, directives=directives or queue.Queue(), backend=backend,
+                           control=control)
         graph = build_graph(ctx)
         recursion = int(self.policy.budget("max_steps", 30)) * 4 + 40
         try:
@@ -175,7 +199,18 @@ class Investigator:
         validation = state.get("validation", {})
         usage.tokens = llm.total_tokens
         snapshot = usage.snapshot()
-        self.store.finish_investigation(inv_id, status="completed", verdict=report.get("verdict"),
+        status = "stopped" if control.stopped else "completed"
+        self.store.update_metadata(inv_id, {
+            "usage": snapshot,
+            "final_plan": state.get("plan", {}),
+            "replan_log": state.get("replan_log", []),
+            "hypotheses": report.get("hypotheses") or state.get("hypotheses", []),
+            "observables": state.get("observables", []),
+        })
+        if control.stopped:
+            self.audit.append(investigation_id=inv_id, actor=f"analyst:{control.stopped_by}", event_type="manual_stop",
+                              decision="stopped", reason=control.reason[:500] or "arrêt manuel")
+        self.store.finish_investigation(inv_id, status=status, verdict=report.get("verdict"),
                                         stop_reason=report.get("stop_reason"))
         self.audit.append(investigation_id=inv_id, actor="agent", event_type="run_end", decision=report.get("verdict"),
                           reason=report.get("stop_reason", "")[:300],
@@ -191,10 +226,10 @@ class Investigator:
                                    replan_log=state.get("replan_log"))
         self.store.save_report(inv_id, report=report, markdown=markdown, validation=validation)
         files = export_files(self.settings.runs_dir / inv_id, report=report, markdown=markdown)
-        on_event({"type": "run_end", "investigation_id": inv_id, "verdict": report.get("verdict"),
+        on_event({"type": "run_end", "investigation_id": inv_id, "verdict": report.get("verdict"), "status": status,
                   "grounding_ratio": validation.get("final", {}).get("grounding_ratio")})
         return InvestigationOutcome(
-            investigation_id=inv_id, status="completed", report=report, markdown=markdown, validation=validation,
+            investigation_id=inv_id, status=status, report=report, markdown=markdown, validation=validation,
             usage=snapshot, audit=audit_info, files=files, plan=state.get("plan", {}),
             replan_log=state.get("replan_log", []), failures=state.get("failures", []),
             injections=state.get("injections", []), level=level, level_notes=notes,

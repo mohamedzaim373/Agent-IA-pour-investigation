@@ -11,6 +11,7 @@
 | Export PDF ou Markdown (EF-17) | Markdown et JSON ; graphique PNG | Markdown satisfait EF-17 ; le PDF s'obtient par conversion (pandoc) |
 | Configuration réduite à 16 Go (11.2) | Répartition corrigée dans `docs/laboratoire.md` | La somme annoncée (2 + 4 + 6 + 8 Go) dépasse 16 Go |
 | Tactiques ATT&CK | Base v18 (novembre 2026) : *Defense Evasion* est scindée en *Stealth* et *Defense Impairment* | Les anciens noms sont acceptés comme alias dans le filtre par tactique |
+| Interface « Streamlit · FastAPI » (10.1) | Interface React (TanStack, Tailwind, shadcn/ui) servie par FastAPI : une seule application | Interface plus riche (suivi en direct, matrice ATT&CK, vérification locale de l'audit) sans second service à déployer |
 | Rattachement ATT&CK via la passerelle | `attack_search` est un outil de la passerelle | Le schéma du chapitre 13 montre un accès direct de l'agent aux connaissances ; le passage par la passerelle garantit la journalisation (GT-01) |
 
 ## Limites connues

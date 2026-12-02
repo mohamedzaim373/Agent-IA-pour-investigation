@@ -17,6 +17,7 @@ L'agent ne détient aucun accès : chaque appel d'outil passe par la
 from __future__ import annotations
 
 import queue
+import threading
 import time
 from dataclasses import dataclass, field
 from typing import Any, Callable, TypedDict
@@ -46,6 +47,26 @@ CHECKABLE = {"ip", "domain", "url", "sha256", "sha1", "md5"}
 
 
 @dataclass
+class RunControl:
+    """Contrôle externe d'une investigation en cours : arrêt manuel par l'analyste."""
+
+    stop_event: threading.Event = field(default_factory=threading.Event)
+    stopped_by: str | None = None
+    reason: str = ""
+
+    def request_stop(self, analyst_id: str, reason: str) -> None:
+        self.stopped_by, self.reason = analyst_id, reason
+        self.stop_event.set()
+
+    @property
+    def stopped(self) -> bool:
+        return self.stop_event.is_set()
+
+    def stop_message(self) -> str:
+        return f"arrêt manuel par {self.stopped_by or 'un analyste'}" + (f" : {self.reason}" if self.reason else "")
+
+
+@dataclass
 class AgentContext:
     """Dépendances d'exécution (hors état du graphe)."""
 
@@ -65,6 +86,7 @@ class AgentContext:
     max_new_steps: int = 8
     max_repairs: int = 1
     fallback_llm: BaseLLM = field(default_factory=OfflineLLM)
+    control: RunControl = field(default_factory=RunControl)
 
 
 class AgentState(TypedDict, total=False):
@@ -277,7 +299,7 @@ def build_graph(ctx: AgentContext):
                                for s in new_plan.steps]},
         )
         emit({"type": "plan", "mode": mode, "version": new_plan.version, "rationale": new_plan.rationale,
-              "changes": changes, "steps": [s.model_dump() for s in new_plan.steps]})
+              "changes": changes, "steps": [s.model_dump() for s in new_plan.steps], "hypotheses": hypotheses})
         checked = list(dict.fromkeys(state.get("checked_observables", []) +
                                      [_obs_key(o) for o in state.get("new_observables", [])]))
         pivoted = list(state.get("pivoted", [])) + [i for i in state.get("malicious_iocs", [])
@@ -293,7 +315,9 @@ def build_graph(ctx: AgentContext):
         current = Plan(**state["plan"])
         usage.steps += 1
         stop = None
-        if usage.steps > policy.budget("max_steps", 30):
+        if ctx.control.stopped:
+            stop = ctx.control.stop_message()
+        elif usage.steps > policy.budget("max_steps", 30):
             stop = f"budget d'étapes épuisé ({policy.budget('max_steps', 30)})"
         elif ctx.llm.total_tokens >= policy.budget("max_tokens", 100_000):
             stop = f"budget de jetons épuisé ({policy.budget('max_tokens', 100_000)})"
@@ -390,8 +414,8 @@ def build_graph(ctx: AgentContext):
         observation = {"step_id": step.id, "tool": result.tool, "status": result.status,
                        "summary": result.summary(), "evidence_ids": step.evidence_ids, "items": summaries}
         emit({"type": "observation", **observation})
-        # Plan épuisé : laisser au planificateur l'occasion d'ajouter des vérifications.
-        if not any(s.status == "pending" for s in current.steps):
+        # Plan épuisé, ou consigne de l'analyste en attente : révision du plan.
+        if not any(s.status == "pending" for s in current.steps) or not ctx.directives.empty():
             replan = True
         update: AgentState = {
             "plan": current.model_dump(), "observations": state.get("observations", []) + [observation],
@@ -400,7 +424,10 @@ def build_graph(ctx: AgentContext):
             "needs_replan": replan and state.get("replans", 0) < ctx.max_replans,
         }
         limit = int(policy.budget("max_consecutive_failures", 4))
-        if usage.consecutive_failures >= limit:
+        if ctx.control.stopped:
+            update["stop_reason"] = ctx.control.stop_message()
+            emit({"type": "stop", "reason": update["stop_reason"]})
+        elif usage.consecutive_failures >= limit:
             update["stop_reason"] = f"blocage : {usage.consecutive_failures} appels consécutifs refusés ou en échec"
             emit({"type": "stop", "reason": update["stop_reason"]})
         return update

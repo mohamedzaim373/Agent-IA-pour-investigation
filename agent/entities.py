@@ -149,12 +149,12 @@ def extract_observables(item: dict[str, Any], internal_domains: list[str] | None
         _add(obs, seen, "url", url, "command_line", internal)
         if host and IPV4_RE.fullmatch(host):
             _add(obs, seen, "ip", host, "url", is_internal_ip(host))
-        elif host and looks_like_domain(host):
+        elif host and looks_like_domain(host, strict=True):
             _add(obs, seen, "domain", host, "url", internal)
     for ip in IPV4_RE.findall(text):
         _add(obs, seen, "ip", ip, "text", is_internal_ip(ip))
     for d in DOMAIN_RE.findall(text):
-        if looks_like_domain(d) and not IPV4_RE.fullmatch(d):
+        if looks_like_domain(d, strict=True) and not IPV4_RE.fullmatch(d):
             _add(obs, seen, "domain", d.lower(), "text", is_internal_domain(d, domains))
     for h in SHA256_RE.findall(text):
         _add(obs, seen, hash_type(h) or "sha256", h.lower(), "text", False)

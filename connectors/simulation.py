@@ -38,6 +38,20 @@ def list_scenarios() -> list[str]:
     return [p.stem.split("_", 1)[0] for p in sorted(SCENARIO_DIR.glob("S*_*.json"))]
 
 
+def lab_dataset() -> dict[str, Any]:
+    """Jeu de données du laboratoire simulé : réunion des journaux, IOC MISP et réponses
+    de TI de tous les scénarios. Il joue le rôle d'un Wazuh + MISP enregistrés : toute
+    alerte (webhook, saisie, file d'alertes) peut y être investiguée."""
+    merged: dict[str, Any] = {"id": "LAB", "name": "Laboratoire simulé", "logs": [], "misp": {}, "threat_intel": {}}
+    for sid in list_scenarios():
+        sc = load_scenario(sid)
+        merged["logs"].extend(sc.get("logs", []))
+        for key in ("misp", "threat_intel"):
+            for value, data in (sc.get(key) or {}).items():
+                merged[key].setdefault(value, data)
+    return merged
+
+
 class SimulationBackend:
     VERSION = VERSION
 
@@ -61,6 +75,18 @@ class SimulationBackend:
         if mode == "error":
             raise ConnectorError(f"erreur du service ({tool}, panne simulée)")
         return mode == "empty"
+
+    # --------------------------------------------------------------- alertes
+    def recent_alerts(self, *, level_min: int = 0, hours: int = 24, limit: int = 200) -> list[dict[str, Any]]:
+        """Alertes de l'index wazuh-alerts-* (documents bruts). Le jeu de données est un
+        enregistrement : la fenêtre temporelle n'est pas appliquée."""
+        docs = [d for d in self.scenario.get("logs", []) if (d.get("_source", d)).get("rule")]
+        docs = [d for d in docs if int((d.get("_source", d)).get("rule", {}).get("level") or 0) >= level_min]
+        docs.sort(key=lambda d: str((d.get("_source", d)).get("timestamp") or ""), reverse=True)
+        return docs[:limit]
+
+    def ping(self) -> dict[str, Any]:
+        return {"events": len(self.events), "alerts": sum(1 for _, a in self.events if a)}
 
     # ------------------------------------------------------------------ outils
     def search_logs(self, args: SearchLogsArgs) -> dict[str, Any]:

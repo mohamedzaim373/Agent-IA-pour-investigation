@@ -1,0 +1,237 @@
+/*
+ * Tailwind v4 entry: config lives here, with no tailwind.config.js or PostCSS plugin.
+ * - Keep every @import in this top block, above @theme and the rest of the file. Install an
+ *   npm package before @importing its CSS. Never @import a remote URL (web fonts, CDN CSS): the
+ *   build resolves @import from the filesystem. Load those with a <link> in the head() of
+ *   src/routes/__root.tsx and name the family in a --font-* token in @theme inline below.
+ */
+@import "tailwindcss" source(none);
+@source "../src";
+@import "tw-animate-css";
+
+@custom-variant dark (&:is(.dark *));
+
+/*
+ * SOC Investigator — palette reprise des documents du projet :
+ * primaire #1F3A5F, attaque #C0392B, collecte/SIEM #CA6F1E, TI #7D3C98,
+ * agent IA #1F6FB2, contrôle/audit #1E8449. Thème sombre par défaut.
+ * Chaque couleur de catégorie a une teinte « -fg » lisible en texte sur le fond courant.
+ */
+
+@theme inline {
+  --font-sans: "Inter", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+  --radius-2xl: calc(var(--radius) + 8px);
+  --radius-3xl: calc(var(--radius) + 12px);
+  --radius-4xl: calc(var(--radius) + 16px);
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-ring-offset-background: var(--background);
+  --color-chart-1: var(--chart-1);
+  --color-chart-2: var(--chart-2);
+  --color-chart-3: var(--chart-3);
+  --color-chart-4: var(--chart-4);
+  --color-chart-5: var(--chart-5);
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-ring: var(--sidebar-ring);
+
+  /* Couleurs de catégorie (fond / bordure) et leur variante texte */
+  --color-attaque: var(--cat-attaque);
+  --color-attaque-fg: var(--cat-attaque-fg);
+  --color-collecte: var(--cat-collecte);
+  --color-collecte-fg: var(--cat-collecte-fg);
+  --color-ti: var(--cat-ti);
+  --color-ti-fg: var(--cat-ti-fg);
+  --color-agent: var(--cat-agent);
+  --color-agent-fg: var(--cat-agent-fg);
+  --color-controle: var(--cat-controle);
+  --color-controle-fg: var(--cat-controle-fg);
+  --color-navy: var(--navy);
+}
+
+:root {
+  --radius: 0.375rem;
+  --navy: oklch(0.347 0.073 256.7);
+  --background: oklch(0.979 0.003 264.5);
+  --foreground: oklch(0.221 0.039 258.3);
+  --card: oklch(1 0 0);
+  --card-foreground: oklch(0.221 0.039 258.3);
+  --popover: oklch(1 0 0);
+  --popover-foreground: oklch(0.221 0.039 258.3);
+  --primary: oklch(0.529 0.129 248.8);
+  --primary-foreground: oklch(0.985 0.002 250);
+  --secondary: oklch(0.957 0.006 255.5);
+  --secondary-foreground: oklch(0.221 0.039 258.3);
+  --muted: oklch(0.957 0.006 255.5);
+  --muted-foreground: oklch(0.49 0.033 250);
+  --accent: oklch(0.94 0.012 255);
+  --accent-foreground: oklch(0.221 0.039 258.3);
+  --destructive: oklch(0.543 0.174 29.7);
+  --destructive-foreground: oklch(0.985 0.002 250);
+  --border: oklch(0.911 0.013 255.5);
+  --input: oklch(0.88 0.015 255.5);
+  --ring: oklch(0.529 0.129 248.8);
+  --chart-1: oklch(0.529 0.129 248.8);
+  --chart-2: oklch(0.542 0.129 152.7);
+  --chart-3: oklch(0.633 0.144 55.9);
+  --chart-4: oklch(0.481 0.153 314.8);
+  --chart-5: oklch(0.543 0.174 29.7);
+  --sidebar: oklch(0.347 0.073 256.7);
+  --sidebar-foreground: oklch(0.93 0.014 258);
+  --sidebar-primary: oklch(0.529 0.129 248.8);
+  --sidebar-primary-foreground: oklch(0.985 0.002 250);
+  --sidebar-accent: oklch(0.29 0.065 257);
+  --sidebar-accent-foreground: oklch(0.985 0.002 250);
+  --sidebar-border: oklch(0.42 0.06 257);
+  --sidebar-ring: oklch(0.529 0.129 248.8);
+
+  --cat-attaque: oklch(0.543 0.174 29.7);
+  --cat-attaque-fg: oklch(0.5 0.17 29.7);
+  --cat-collecte: oklch(0.633 0.144 55.9);
+  --cat-collecte-fg: oklch(0.531 0.123 56.6);
+  --cat-ti: oklch(0.481 0.153 314.8);
+  --cat-ti-fg: oklch(0.481 0.153 314.8);
+  --cat-agent: oklch(0.529 0.129 248.8);
+  --cat-agent-fg: oklch(0.5 0.125 248.8);
+  --cat-controle: oklch(0.542 0.129 152.7);
+  --cat-controle-fg: oklch(0.482 0.116 152.3);
+}
+
+.dark {
+  color-scheme: dark;
+  --background: oklch(0.183 0.031 263.4);
+  --foreground: oklch(0.941 0.014 258.3);
+  --card: oklch(0.218 0.036 262.5);
+  --card-foreground: oklch(0.941 0.014 258.3);
+  --popover: oklch(0.235 0.038 262);
+  --popover-foreground: oklch(0.941 0.014 258.3);
+  --primary: oklch(0.529 0.129 248.8);
+  --primary-foreground: oklch(0.985 0.002 250);
+  --secondary: oklch(0.267 0.038 258.3);
+  --secondary-foreground: oklch(0.941 0.014 258.3);
+  --muted: oklch(0.267 0.038 258.3);
+  --muted-foreground: oklch(0.72 0.04 257);
+  --accent: oklch(0.29 0.045 258);
+  --accent-foreground: oklch(0.941 0.014 258.3);
+  --destructive: oklch(0.543 0.174 29.7);
+  --destructive-foreground: oklch(0.985 0.002 250);
+  --border: oklch(0.312 0.05 260.3);
+  --input: oklch(0.35 0.05 260.3);
+  --ring: oklch(0.761 0.095 245.1);
+  --chart-1: oklch(0.761 0.095 245.1);
+  --chart-2: oklch(0.793 0.127 156.7);
+  --chart-3: oklch(0.788 0.117 61.5);
+  --chart-4: oklch(0.766 0.103 311.9);
+  --chart-5: oklch(0.744 0.128 27.6);
+  --sidebar: oklch(0.226 0.043 258.7);
+  --sidebar-foreground: oklch(0.9 0.018 258);
+  --sidebar-primary: oklch(0.529 0.129 248.8);
+  --sidebar-primary-foreground: oklch(0.985 0.002 250);
+  --sidebar-accent: oklch(0.347 0.073 256.7);
+  --sidebar-accent-foreground: oklch(0.985 0.002 250);
+  --sidebar-border: oklch(0.3 0.05 259);
+  --sidebar-ring: oklch(0.761 0.095 245.1);
+
+  --cat-attaque: oklch(0.6 0.174 29.7);
+  --cat-attaque-fg: oklch(0.744 0.128 27.6);
+  --cat-collecte: oklch(0.67 0.144 55.9);
+  --cat-collecte-fg: oklch(0.788 0.117 61.5);
+  --cat-ti: oklch(0.6 0.15 314.8);
+  --cat-ti-fg: oklch(0.766 0.103 311.9);
+  --cat-agent: oklch(0.6 0.129 248.8);
+  --cat-agent-fg: oklch(0.761 0.095 245.1);
+  --cat-controle: oklch(0.62 0.129 152.7);
+  --cat-controle-fg: oklch(0.793 0.127 156.7);
+}
+
+@layer base {
+  * {
+    border-color: var(--color-border);
+  }
+
+  html {
+    font-family: var(--font-sans);
+    font-feature-settings: "cv11", "ss01";
+  }
+
+  body {
+    background-color: var(--color-background);
+    color: var(--color-foreground);
+    -webkit-font-smoothing: antialiased;
+  }
+
+  code,
+  pre,
+  kbd,
+  .font-mono {
+    font-family: var(--font-mono);
+    font-variant-ligatures: none;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--color-ring);
+    outline-offset: 2px;
+  }
+}
+
+@layer components {
+  /* Numérotation tabulaire pour les tableaux et métriques */
+  .tabular {
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+/* Impression du rapport (export PDF en mode démo) */
+@media print {
+  .no-print {
+    display: none !important;
+  }
+  html,
+  body {
+    background: white !important;
+    color: black !important;
+  }
+  .print-area {
+    position: static !important;
+    width: 100% !important;
+    max-width: none !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    overflow: visible !important;
+    background: white !important;
+    color: black !important;
+  }
+  .print-area * {
+    color: black !important;
+    background: transparent !important;
+    border-color: #ccc !important;
+  }
+}

@@ -7,3 +7,5 @@ investigation_lab/
 .pytest_cache/
 .ipynb_checkpoints/
 *.db
+frontend/node_modules/
+app/static/

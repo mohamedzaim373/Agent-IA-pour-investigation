@@ -1,32 +1,59 @@
-"""Service applicatif FastAPI (chapitre 13 : « Service et interface »).
+"""Application unifiée : API FastAPI (sous /api) et interface de l'analyste (à la racine).
 
-    uvicorn app.api:app --host 0.0.0.0 --port 8000
+    uvicorn app.api:app --host 0.0.0.0 --port 8000      →  http://localhost:8000
 
 Authentification : en-tête `Authorization: Bearer <jeton>` (python -m scripts.create_token <analyste>).
-L'intégration Wazuh appelle POST /alerts/wazuh avec l'en-tête `X-Webhook-Token`.
+L'intégration Wazuh appelle POST /api/alerts/wazuh avec l'en-tête `X-Webhook-Token`.
+L'interface (frontend/, construite dans app/static/) est servie par le même processus :
+même origine, aucune configuration CORS nécessaire.
 """
 
 from __future__ import annotations
 
 import hmac
+import os
+from contextlib import asynccontextmanager
+from pathlib import Path
 from typing import Any, Literal
 
-from fastapi import Depends, FastAPI, Header, HTTPException, Query, status
-from fastapi.responses import PlainTextResponse
+from fastapi import APIRouter, Depends, FastAPI, Header, HTTPException, Query, status
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse, HTMLResponse, PlainTextResponse
 from pydantic import BaseModel, Field
+from sqlalchemy import select
 
-from agent.entities import AlertFormatError, normalize_alert
+from agent.entities import AlertFormatError
 from agent.runner import Investigator
+from app.alerts import AlertQueue
 from app.auth import TokenStore
+from app.evaluation_service import EvaluationService
+from app.health import HealthChecker
 from app.run_manager import RunManager
+from app.views import Views, approval_view, raw_chain
 from config.settings import Settings, load_settings
-from gateway.policy import AnalystIdentity
+from evidence.db import approvals as approvals_t
+from evidence.db import audit_log
+from gateway.audit import AuditEntry
+from gateway.policy import LEVELS, AnalystIdentity
+
+STATIC_DIR = Path(__file__).resolve().parent / "static"
 
 
 class StartRequest(BaseModel):
-    alert: dict[str, Any] | None = Field(default=None, description="Alerte Wazuh (JSON) ou saisie manuelle")
+    alert_id: str | None = Field(default=None, description="Alerte de la file (GET /api/alerts)")
     scenario_id: str | None = Field(default=None, description="Scénario simulé (backend simulation)")
+    alert: dict[str, Any] | None = Field(default=None, description="Alerte Wazuh (JSON) ou saisie manuelle")
     autonomy_level: Literal["N0", "N1", "N2", "N3"] | None = None
+
+
+class AlertBody(BaseModel):
+    alert: dict[str, Any]
+
+
+class SyncBody(BaseModel):
+    level_min: int = Field(default=0, ge=0, le=15)
+    hours: int = Field(default=24, ge=1, le=720)
+    limit: int = Field(default=200, ge=1, le=1000)
 
 
 class ApprovalRequestBody(BaseModel):
@@ -42,16 +69,84 @@ class DirectiveBody(BaseModel):
     args: dict[str, Any] = Field(default_factory=dict)
 
 
+class StopBody(BaseModel):
+    reason: str = Field(default="", max_length=500)
+
+
+class EvaluationBody(BaseModel):
+    autonomy_level: Literal["N0", "N1", "N2"] = "N2"
+    scenarios: list[str] | None = None
+
+
+def policy_view(policy: Any, analyst: AnalystIdentity) -> dict[str, Any]:
+    """Politique en vigueur (config/policy.yaml), telle qu'appliquée par la passerelle."""
+    levels = []
+    for lvl in LEVELS:
+        info = policy.levels.get(lvl, {})
+        implemented = policy.level_implemented(lvl)
+        auto = sorted(policy.auto_execute(lvl))
+        decisions = {}
+        for risk in ("read_internal", "read_external", "action"):
+            if risk == "action":
+                decisions[risk] = "deny"
+            elif not implemented:
+                decisions[risk] = "not_implemented"
+            else:
+                decisions[risk] = "allow" if risk in auto else "needs_approval"
+        levels.append({"level": lvl, "name": info.get("name", lvl), "description": info.get("description", ""),
+                       "implemented": implemented, "auto_execute": auto, "decisions": decisions})
+    tools = []
+    for name, cfg in policy.tools.items():
+        tools.append({
+            "name": name, "description": cfg.get("description", ""), "risk": cfg.get("risk", "action"),
+            "enabled": bool(cfg.get("enabled", False)), "reversible": cfg.get("reversible"),
+            "max_calls": cfg.get("max_calls"), "timeout_s": cfg.get("timeout_s"),
+            "max_window_minutes": cfg.get("max_window_minutes"), "max_results": cfg.get("max_results"),
+            "max_k": cfg.get("max_k"), "allowed_indices": cfg.get("allowed_indices"),
+            "allowed_providers": cfg.get("allowed_providers"),
+            "forbid_internal_observables": cfg.get("forbid_internal_observables"),
+            "granted_to_me": name in analyst.tools,
+        })
+    return {
+        "version": policy.version, "sha256": policy.sha256, "source": Path(policy.source).name,
+        "max_level": policy.max_level, "default_level": policy.default_level, "levels": levels,
+        "risk_classes": policy.data.get("risk_classes", {}), "budgets": policy.budgets, "approval": policy.approval,
+        "privacy": policy.privacy, "tools": tools,
+        "external_whitelist": policy.tools.get("ti_lookup", {}).get("allowed_providers", []),
+        "my_role": {"role": analyst.role, "max_autonomy": analyst.max_autonomy, "tools": sorted(analyst.tools),
+                    "can_approve": analyst.can_approve, "can_read_audit": analyst.can_read_audit},
+    }
+
+
 def create_app(settings: Settings | None = None, investigator: Investigator | None = None) -> FastAPI:
     settings = settings or load_settings()
     investigator = investigator or Investigator(settings)
     tokens = TokenStore(settings.data_dir / "tokens.json")
+    queue = AlertQueue(settings.database_url)
     manager = RunManager(investigator)
-    app = FastAPI(title="Agent IA d'investigation d'incidents", version="1.0",
-                  description="Planification, interrogation multi-sources et chronologie argumentée sous contrôle.")
-    app.state.manager = manager
-    app.state.investigator = investigator
+    views = Views(investigator, manager, queue)
+    health = HealthChecker(investigator)
+    evals = EvaluationService(investigator)
+    evals.recover()
+    if settings.backend == "simulation" and not queue.list(limit=1):
+        queue.sync(investigator.siem(), analyst_id="system")  # file initiale : alertes du laboratoire simulé
 
+    @asynccontextmanager
+    async def lifespan(_app: FastAPI):
+        yield
+        manager.shutdown()
+
+    app = FastAPI(title="SOC Investigator — agent IA d'investigation d'incidents", version="2.0",
+                  docs_url="/api/docs", openapi_url="/api/openapi.json", lifespan=lifespan,
+                  description="Planification, interrogation multi-sources et chronologie argumentée sous contrôle.")
+    origins = [o.strip() for o in os.environ.get("CORS_ORIGINS", "").split(",") if o.strip()]
+    if origins:
+        app.add_middleware(CORSMiddleware, allow_origins=origins, allow_methods=["GET", "POST"],
+                           allow_headers=["Authorization", "Content-Type"])
+    app.state.manager, app.state.investigator, app.state.alerts, app.state.evaluations = manager, investigator, queue, evals
+    api = APIRouter(prefix="/api")
+
+    # ------------------------------------------------------------ sécurité
     def current_analyst(authorization: str | None = Header(default=None)) -> AnalystIdentity:
         token = authorization.split(" ", 1)[1] if authorization and authorization.lower().startswith("bearer ") else None
         analyst_id = tokens.verify(token)
@@ -63,112 +158,259 @@ def create_app(settings: Settings | None = None, investigator: Investigator | No
         except KeyError as exc:
             raise HTTPException(status.HTTP_403_FORBIDDEN, str(exc)) from exc
 
+    def require_actor(analyst: AnalystIdentity) -> None:
+        if not analyst.tools:
+            raise HTTPException(status.HTTP_403_FORBIDDEN, f"le rôle {analyst.role} est en lecture seule")
+
     def require_investigation(investigation_id: str) -> dict[str, Any]:
         inv = investigator.store.get_investigation(investigation_id)
-        if inv is None and manager.get(investigation_id) is None:
-            raise HTTPException(status.HTTP_404_NOT_FOUND, "investigation inconnue")
-        return inv or {"id": investigation_id, "status": manager.get(investigation_id).status}
+        if inv is None:
+            if manager.get(investigation_id) is None:
+                raise HTTPException(status.HTTP_404_NOT_FOUND, "investigation inconnue")
+            return {"id": investigation_id, "status": "queued", "analyst_id": manager.get(investigation_id).analyst_id,
+                    "alert": {}, "metadata": {}, "autonomy_level": None, "created_at": None}
+        return inv
 
-    def start(analyst: AnalystIdentity, alert: dict[str, Any] | None, scenario_id: str | None,
-              level: str | None) -> dict[str, Any]:
-        if not analyst.tools:
-            raise HTTPException(status.HTTP_403_FORBIDDEN, f"le rôle {analyst.role} ne peut pas lancer d'investigation")
+    def visible_investigations(analyst: AnalystIdentity) -> set[str] | None:
+        """None : tout le journal ; sinon les investigations lancées par l'analyste."""
+        if analyst.can_read_audit:
+            return None
+        return {r["id"] for r in investigator.store.list_investigations(100_000) if r["analyst_id"] == analyst.analyst_id}
+
+    # ------------------------------------------------------------- lancement
+    def launch(analyst: AnalystIdentity, body: StartRequest, source: str = "direct") -> dict[str, Any]:
+        require_actor(analyst)
         scenario = None
-        if settings.backend == "simulation":
-            if not scenario_id:
-                raise HTTPException(status.HTTP_400_BAD_REQUEST, "backend de simulation : préciser scenario_id")
+        if body.alert_id:
+            alert_row = queue.get(body.alert_id)
+            if alert_row is None:
+                raise HTTPException(status.HTTP_404_NOT_FOUND, f"alerte inconnue : {body.alert_id}")
+            if alert_row["status"] == "dismissed":
+                raise HTTPException(status.HTTP_409_CONFLICT, "alerte classée sans suite")
+            raw = alert_row["raw"]
+            if alert_row.get("scenario_id") and settings.backend == "simulation":
+                from connectors.simulation import load_scenario
+
+                scenario = load_scenario(alert_row["scenario_id"])
+        elif body.scenario_id:
+            if settings.backend != "simulation":
+                raise HTTPException(status.HTTP_400_BAD_REQUEST, "scénarios disponibles avec BACKEND=simulation")
             from connectors.simulation import load_scenario
 
             try:
-                scenario = load_scenario(scenario_id)
+                scenario = load_scenario(body.scenario_id)
             except FileNotFoundError as exc:
                 raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc)) from exc
-            alert = alert or scenario["alert"]
-        if not alert:
-            raise HTTPException(status.HTTP_400_BAD_REQUEST, "alerte manquante")
-        try:
-            normalize_alert(alert)
-        except AlertFormatError as exc:
-            raise HTTPException(422, str(exc)) from exc
-        effective, notes = investigator.policy.effective_level(level, analyst)
-        run = manager.start(alert, analyst_id=analyst.analyst_id, autonomy_level=level, scenario=scenario)
-        return {"investigation_id": run.investigation_id, "autonomy_level": effective, "notes": notes}
+            raw = body.alert or scenario["alert"]
+            try:
+                alert_row, _ = queue.add(raw, source="scenario", created_by=analyst.analyst_id,
+                                         scenario_id=scenario["id"])
+            except AlertFormatError as exc:
+                raise HTTPException(422, str(exc)) from exc
+        elif body.alert:
+            raw = body.alert
+            try:
+                alert_row, _ = queue.add(raw, source="manual" if raw.get("manual") else source,
+                                         created_by=analyst.analyst_id)
+            except AlertFormatError as exc:
+                raise HTTPException(422, str(exc)) from exc
+        else:
+            raise HTTPException(status.HTTP_400_BAD_REQUEST, "préciser alert_id, scenario_id ou alert")
+        effective, notes = investigator.policy.effective_level(body.autonomy_level, analyst)
+        run = manager.start(raw, analyst_id=analyst.analyst_id, autonomy_level=body.autonomy_level, scenario=scenario,
+                            metadata_extra={"alert_id": alert_row["id"]})
+        queue.link(alert_row["id"], run.investigation_id)
+        return {"investigation_id": run.investigation_id, "alert_id": alert_row["id"], "autonomy_level": effective,
+                "notes": notes}
 
-    # ----------------------------------------------------------------- routes
-    @app.get("/health")
-    def health() -> dict[str, Any]:
+    # ----------------------------------------------------------- général
+    @api.get("/health")
+    def get_health() -> dict[str, Any]:
         return {"status": "ok", "backend": settings.backend, "llm": settings.llm_provider,
-                "policy_version": investigator.policy.version, "attack_kb": investigator.rag.kb_version}
+                "llm_model": {"groq": settings.groq_model, "ollama": settings.ollama_model}.get(settings.llm_provider,
+                                                                                               "rules-baseline"),
+                "policy_version": investigator.policy.version, "attack_kb": investigator.rag.kb_version,
+                "database": investigator.store.engine.dialect.name, "frontend": (STATIC_DIR / "index.html").exists()}
 
-    @app.get("/me")
+    @api.get("/health/connectors")
+    def connectors(force: bool = False, _: AnalystIdentity = Depends(current_analyst)) -> list[dict[str, Any]]:
+        return health.check(force=force)
+
+    @api.get("/me")
     def me(analyst: AnalystIdentity = Depends(current_analyst)) -> dict[str, Any]:
         return {"analyst_id": analyst.analyst_id, "name": analyst.name, "role": analyst.role,
                 "max_autonomy": analyst.max_autonomy, "tools": sorted(analyst.tools),
                 "can_approve": analyst.can_approve, "can_read_audit": analyst.can_read_audit,
                 "policy_max_level": investigator.policy.max_level, "default_level": investigator.policy.default_level}
 
-    @app.get("/scenarios")
+    @api.get("/policy")
+    def get_policy(analyst: AnalystIdentity = Depends(current_analyst)) -> dict[str, Any]:
+        return policy_view(investigator.policy, analyst)
+
+    @api.get("/stats")
+    def stats(_: AnalystIdentity = Depends(current_analyst)) -> dict[str, Any]:
+        return views.stats()
+
+    @api.get("/scenarios")
     def scenarios(_: AnalystIdentity = Depends(current_analyst)) -> list[dict[str, Any]]:
+        from app.evaluation_service import scenario_kind
         from connectors.simulation import list_scenarios, load_scenario
 
         out = []
         for sid in list_scenarios():
             s = load_scenario(sid)
-            out.append({"id": sid, "name": s.get("name"), "description": s.get("description")})
+            truth = s.get("ground_truth", {})
+            out.append({"id": sid, "name": s.get("name"), "description": s.get("description"),
+                        "kind": scenario_kind(s), "expected_verdict": truth.get("verdict"),
+                        "techniques": truth.get("techniques", []), "atomic_tests": s.get("atomic_tests", [])})
         return out
 
-    @app.post("/investigations", status_code=status.HTTP_202_ACCEPTED)
+    # ------------------------------------------------------------ alertes
+    @api.get("/alerts")
+    def list_alerts(level_min: int = Query(0, ge=0, le=15), host: str | None = None, q: str | None = None,
+                    status_: str | None = Query(None, alias="status"),
+                    _: AnalystIdentity = Depends(current_analyst)) -> list[dict[str, Any]]:
+        return queue.list(level_min=level_min, host=host, q=q, status=status_)
+
+    @api.get("/alerts/{alert_id}")
+    def get_alert(alert_id: str, _: AnalystIdentity = Depends(current_analyst)) -> dict[str, Any]:
+        row = queue.get(alert_id)
+        if row is None:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "alerte inconnue")
+        return row
+
+    @api.post("/alerts", status_code=status.HTTP_201_CREATED)
+    def create_alert(body: AlertBody, analyst: AnalystIdentity = Depends(current_analyst)) -> dict[str, Any]:
+        require_actor(analyst)
+        try:
+            row, created = queue.add(body.alert, source="manual" if body.alert.get("manual") else "json",
+                                     created_by=analyst.analyst_id)
+        except AlertFormatError as exc:
+            raise HTTPException(422, str(exc)) from exc
+        investigator.audit.append(investigation_id=None, actor=analyst.actor, event_type="alert_received",
+                                  decision="created" if created else "duplicate", reason=row["description"][:300],
+                                  details={"alert_id": row["id"], "source": row["source"]})
+        return {**row, "created": created}
+
+    @api.post("/alerts/sync")
+    def sync_alerts(body: SyncBody, analyst: AnalystIdentity = Depends(current_analyst)) -> dict[str, Any]:
+        require_actor(analyst)
+        try:
+            res = queue.sync(investigator.siem(), level_min=body.level_min, hours=body.hours, limit=body.limit,
+                             analyst_id=analyst.analyst_id)
+        except Exception as exc:  # SIEM injoignable : erreur explicite
+            raise HTTPException(status.HTTP_502_BAD_GATEWAY, f"SIEM injoignable : {exc}") from exc
+        investigator.audit.append(investigation_id=None, actor=analyst.actor, event_type="alerts_sync",
+                                  decision="ok", reason=f"{res['added']} nouvelle(s) alerte(s)", details=res)
+        return res
+
+    @api.post("/alerts/{alert_id}/dismiss")
+    def dismiss_alert(alert_id: str, body: StopBody, analyst: AnalystIdentity = Depends(current_analyst)) -> dict[str, Any]:
+        require_actor(analyst)
+        if not body.reason.strip():
+            raise HTTPException(422, "motif obligatoire pour classer une alerte sans suite")
+        if not queue.dismiss(alert_id, analyst.analyst_id):
+            raise HTTPException(status.HTTP_409_CONFLICT, "alerte déjà traitée ou inconnue")
+        investigator.audit.append(investigation_id=None, actor=analyst.actor, event_type="alert_dismissed",
+                                  decision="dismissed", reason=body.reason[:500], details={"alert_id": alert_id})
+        return {"alert_id": alert_id, "status": "dismissed"}
+
+    @api.post("/alerts/wazuh", status_code=status.HTTP_202_ACCEPTED)
+    def wazuh_webhook(alert: dict[str, Any], x_webhook_token: str | None = Header(default=None)) -> dict[str, Any]:
+        if not settings.webhook_token or not x_webhook_token or not hmac.compare_digest(
+                settings.webhook_token, x_webhook_token):
+            raise HTTPException(status.HTTP_401_UNAUTHORIZED, "jeton d'intégration invalide")
+        try:
+            row, _ = queue.add(alert, source="wazuh_webhook", created_by="wazuh")
+        except AlertFormatError as exc:
+            raise HTTPException(422, str(exc)) from exc
+        if os.environ.get("WEBHOOK_AUTO_INVESTIGATE", "true").lower() in {"0", "false", "non", "no"}:
+            return {"alert_id": row["id"], "investigation_id": None}
+        analyst = investigator.identities.get(settings.webhook_analyst)
+        return launch(analyst, StartRequest(alert_id=row["id"]))
+
+    # ------------------------------------------------------- investigations
+    @api.post("/investigations", status_code=status.HTTP_202_ACCEPTED)
     def create_investigation(body: StartRequest, analyst: AnalystIdentity = Depends(current_analyst)) -> dict[str, Any]:
-        return start(analyst, body.alert, body.scenario_id, body.autonomy_level)
+        return launch(analyst, body, source="json")
 
-    @app.get("/investigations")
+    @api.get("/investigations")
     def list_investigations(_: AnalystIdentity = Depends(current_analyst)) -> list[dict[str, Any]]:
-        rows = investigator.store.list_investigations()
-        for r in rows:
-            run = manager.get(r["id"])
-            r.pop("alert", None)
-            if run and run.status in {"queued", "running"}:
-                r["status"] = run.status
-        return rows
+        return views.list()
 
-    @app.get("/investigations/{investigation_id}")
+    @api.get("/investigations/{investigation_id}")
     def get_investigation(investigation_id: str, _: AnalystIdentity = Depends(current_analyst)) -> dict[str, Any]:
-        inv = require_investigation(investigation_id)
-        run = manager.get(investigation_id)
-        if run:
-            inv["live_status"] = run.status
-            inv["error"] = run.error
-            plans = [e for e in run.events if e.get("type") == "plan"]
-            inv["plan"] = plans[-1] if plans else None
-        inv["pending_approvals"] = manager.approver.pending(investigation_id)
-        return inv
+        row = require_investigation(investigation_id)
+        out = views.summary(row)
+        out["pending_approval_list"] = [approval_view(a, investigator.policy)
+                                        for a in manager.approver.pending(investigation_id)]
+        return out
 
-    @app.get("/investigations/{investigation_id}/events")
+    @api.get("/investigations/{investigation_id}/events")
     def get_events(investigation_id: str, after: int = Query(0, ge=0),
                    _: AnalystIdentity = Depends(current_analyst)) -> list[dict[str, Any]]:
         require_investigation(investigation_id)
         return manager.events(investigation_id, after)
 
-    @app.get("/investigations/{investigation_id}/report")
-    def get_report(investigation_id: str, _: AnalystIdentity = Depends(current_analyst)) -> dict[str, Any]:
-        report = investigator.store.get_report(investigation_id)
-        if report is None:
-            raise HTTPException(status.HTTP_404_NOT_FOUND, "rapport non disponible")
-        return report
+    @api.get("/investigations/{investigation_id}/plan")
+    def get_plan(investigation_id: str, _: AnalystIdentity = Depends(current_analyst)) -> dict[str, Any]:
+        require_investigation(investigation_id)
+        return views.plan(investigation_id)
 
-    @app.get("/investigations/{investigation_id}/report.md", response_class=PlainTextResponse)
-    def get_report_md(investigation_id: str, _: AnalystIdentity = Depends(current_analyst)) -> str:
-        report = investigator.store.get_report(investigation_id)
-        if report is None:
-            raise HTTPException(status.HTTP_404_NOT_FOUND, "rapport non disponible")
-        return report["markdown"]
+    @api.get("/investigations/{investigation_id}/hypotheses")
+    def get_hypotheses(investigation_id: str, _: AnalystIdentity = Depends(current_analyst)) -> list[dict[str, Any]]:
+        require_investigation(investigation_id)
+        return views.hypotheses(investigation_id)
 
-    @app.get("/investigations/{investigation_id}/evidence")
+    @api.get("/investigations/{investigation_id}/observables")
+    def get_observables(investigation_id: str, _: AnalystIdentity = Depends(current_analyst)) -> list[dict[str, Any]]:
+        require_investigation(investigation_id)
+        return views.observables(investigation_id)
+
+    @api.get("/investigations/{investigation_id}/tool-calls")
+    def get_tool_calls(investigation_id: str, _: AnalystIdentity = Depends(current_analyst)) -> list[dict[str, Any]]:
+        require_investigation(investigation_id)
+        return views.tool_calls(investigation_id)
+
+    @api.get("/investigations/{investigation_id}/timeline")
+    def get_timeline(investigation_id: str, _: AnalystIdentity = Depends(current_analyst)) -> dict[str, Any]:
+        require_investigation(investigation_id)
+        return views.timeline(investigation_id)
+
+    @api.get("/investigations/{investigation_id}/attack")
+    def get_attack(investigation_id: str, _: AnalystIdentity = Depends(current_analyst)) -> dict[str, Any]:
+        require_investigation(investigation_id)
+        return views.attack(investigation_id)
+
+    @api.get("/investigations/{investigation_id}/evidence")
     def get_evidence(investigation_id: str, _: AnalystIdentity = Depends(current_analyst)) -> list[dict[str, Any]]:
         require_investigation(investigation_id)
         return [e.to_dict() for e in investigator.store.list(investigation_id)]
 
-    @app.post("/investigations/{investigation_id}/directives")
+    @api.get("/investigations/{investigation_id}/evidence/{evidence_id}")
+    def get_one_evidence(investigation_id: str, evidence_id: str,
+                         _: AnalystIdentity = Depends(current_analyst)) -> dict[str, Any]:
+        require_investigation(investigation_id)
+        ev = investigator.store.get(investigation_id, evidence_id)
+        if ev is None:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, f"preuve {evidence_id} introuvable")
+        return ev.to_dict()
+
+    @api.get("/investigations/{investigation_id}/report")
+    def get_report(investigation_id: str, _: AnalystIdentity = Depends(current_analyst)) -> dict[str, Any]:
+        report = investigator.store.get_report(investigation_id)
+        if report is None:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "rapport disponible à la fin de l'investigation")
+        return report
+
+    @api.get("/investigations/{investigation_id}/report.md", response_class=PlainTextResponse)
+    def get_report_md(investigation_id: str, _: AnalystIdentity = Depends(current_analyst)) -> str:
+        report = investigator.store.get_report(investigation_id)
+        if report is None:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "rapport disponible à la fin de l'investigation")
+        return report["markdown"]
+
+    @api.post("/investigations/{investigation_id}/directives")
     def add_directive(investigation_id: str, body: DirectiveBody,
                       analyst: AnalystIdentity = Depends(current_analyst)) -> dict[str, Any]:
         require_investigation(investigation_id)
@@ -179,12 +421,37 @@ def create_app(settings: Settings | None = None, investigator: Investigator | No
             raise HTTPException(status.HTTP_409_CONFLICT, "investigation terminée ou inconnue")
         return {"accepted": True, "note": "prise en compte à la prochaine révision du plan"}
 
-    @app.get("/approvals")
-    def list_approvals(investigation_id: str | None = None,
-                       _: AnalystIdentity = Depends(current_analyst)) -> list[dict[str, Any]]:
-        return manager.approver.pending(investigation_id)
+    @api.post("/investigations/{investigation_id}/stop")
+    def stop_investigation(investigation_id: str, body: StopBody,
+                           analyst: AnalystIdentity = Depends(current_analyst)) -> dict[str, Any]:
+        require_investigation(investigation_id)
+        if not (analyst.can_approve and analyst.tools):
+            raise HTTPException(status.HTTP_403_FORBIDDEN, "rôle non habilité à arrêter une investigation")
+        if not manager.stop(investigation_id, analyst_id=analyst.analyst_id, reason=body.reason.strip()):
+            raise HTTPException(status.HTTP_409_CONFLICT, "investigation déjà terminée")
+        return {"investigation_id": investigation_id, "stopping": True}
 
-    @app.post("/approvals/{approval_id}")
+    # ---------------------------------------------------------- approbations
+    @api.get("/approvals")
+    def list_approvals(status_: str = Query("pending", alias="status"), investigation_id: str | None = None,
+                       limit: int = Query(500, ge=1, le=5000),
+                       _: AnalystIdentity = Depends(current_analyst)) -> list[dict[str, Any]]:
+        stmt = select(approvals_t).order_by(approvals_t.c.id.desc()).limit(limit)
+        if status_ != "all":
+            stmt = stmt.where(approvals_t.c.status == status_)
+        if investigation_id:
+            stmt = stmt.where(approvals_t.c.investigation_id == investigation_id)
+        import json as _json
+
+        with investigator.store.engine.connect() as conn:
+            rows = [dict(r) for r in conn.execute(stmt).mappings().all()]
+        out = []
+        for r in rows:
+            r["args"] = _json.loads(r.pop("args_json"))
+            out.append(approval_view(r, investigator.policy))
+        return out
+
+    @api.post("/approvals/{approval_id}")
     def decide(approval_id: int, body: ApprovalRequestBody,
                analyst: AnalystIdentity = Depends(current_analyst)) -> dict[str, Any]:
         if not analyst.can_approve:
@@ -195,31 +462,88 @@ def create_app(settings: Settings | None = None, investigator: Investigator | No
                                      reason=body.reason or ("approuvé" if body.approve else "refusé"))
         if not ok:
             raise HTTPException(status.HTTP_409_CONFLICT, "demande déjà traitée ou inconnue")
-        return {"approval_id": approval_id, "approved": body.approve}
+        row = manager.approver.get(approval_id)
+        return approval_view(row, investigator.policy) if row else {"id": approval_id}
 
-    @app.get("/audit/verify")
+    # ------------------------------------------------------------------ audit
+    @api.get("/audit")
+    def audit_list(investigation_id: str | None = None, event_type: str | None = None,
+                   limit: int = Query(2000, ge=1, le=20000),
+                   analyst: AnalystIdentity = Depends(current_analyst)) -> list[dict[str, Any]]:
+        allowed = visible_investigations(analyst)
+        if investigation_id and allowed is not None and investigation_id not in allowed:
+            raise HTTPException(status.HTTP_403_FORBIDDEN, "lecture de l'audit réservée")
+        stmt = select(audit_log).order_by(audit_log.c.seq.desc()).limit(limit)
+        if investigation_id:
+            stmt = stmt.where(audit_log.c.investigation_id == investigation_id)
+        elif allowed is not None:
+            stmt = stmt.where(audit_log.c.investigation_id.in_(allowed or {"-"}))
+        if event_type:
+            stmt = stmt.where(audit_log.c.event_type == event_type)
+        with investigator.store.engine.connect() as conn:
+            rows = conn.execute(stmt).mappings().all()
+        return [AuditEntry.from_row(dict(r)).to_dict() for r in reversed(rows)]
+
+    @api.get("/audit/verify")
     def audit_verify(analyst: AnalystIdentity = Depends(current_analyst)) -> dict[str, Any]:
         if not analyst.can_read_audit:
             raise HTTPException(status.HTTP_403_FORBIDDEN, "lecture de l'audit réservée")
         res = investigator.audit.verify()
         return {"ok": res.ok, "checked": res.checked, "head_hash": res.head_hash, "errors": res.errors}
 
-    @app.get("/audit/{investigation_id}")
+    @api.get("/audit/chain")
+    def audit_chain(analyst: AnalystIdentity = Depends(current_analyst)) -> list[dict[str, Any]]:
+        """Lignes brutes du journal, pour recalculer la chaîne dans le navigateur."""
+        if not analyst.can_read_audit:
+            raise HTTPException(status.HTTP_403_FORBIDDEN, "lecture de l'audit réservée")
+        return raw_chain(investigator.audit.engine)
+
+    @api.get("/audit/{investigation_id}")
     def audit_entries(investigation_id: str, analyst: AnalystIdentity = Depends(current_analyst)) -> list[dict[str, Any]]:
         inv = require_investigation(investigation_id)
         if not (analyst.can_read_audit or inv.get("analyst_id") == analyst.analyst_id):
             raise HTTPException(status.HTTP_403_FORBIDDEN, "lecture de l'audit réservée")
         return [e.to_dict() for e in investigator.audit.entries(investigation_id)]
 
-    @app.post("/alerts/wazuh", status_code=status.HTTP_202_ACCEPTED)
-    def wazuh_webhook(alert: dict[str, Any], x_webhook_token: str | None = Header(default=None)) -> dict[str, Any]:
-        if not settings.webhook_token or not x_webhook_token or not hmac.compare_digest(
-                settings.webhook_token, x_webhook_token):
-            raise HTTPException(status.HTTP_401_UNAUTHORIZED, "jeton d'intégration invalide")
-        if settings.backend == "simulation":
-            raise HTTPException(status.HTTP_400_BAD_REQUEST, "réception d'alertes réelles : utiliser BACKEND=live")
-        analyst = investigator.identities.get(settings.webhook_analyst)
-        return start(analyst, alert, None, None)
+    # ------------------------------------------------------------- évaluation
+    @api.get("/evaluations")
+    def list_evaluations(_: AnalystIdentity = Depends(current_analyst)) -> dict[str, Any]:
+        return {"running": evals.running, "runs": evals.list()}
+
+    @api.post("/evaluations", status_code=status.HTTP_202_ACCEPTED)
+    def run_evaluation(body: EvaluationBody, analyst: AnalystIdentity = Depends(current_analyst)) -> dict[str, Any]:
+        require_actor(analyst)
+        try:
+            run_id = evals.start(requested_by=analyst.analyst_id, level=body.autonomy_level, scenarios=body.scenarios)
+        except RuntimeError as exc:
+            raise HTTPException(status.HTTP_409_CONFLICT, str(exc)) from exc
+        return {"id": run_id}
+
+    @api.get("/evaluations/{run_id}")
+    def get_evaluation(run_id: str, _: AnalystIdentity = Depends(current_analyst)) -> dict[str, Any]:
+        run = evals.get(run_id)
+        if run is None:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "campagne inconnue")
+        return run
+
+    app.include_router(api)
+
+    # ------------------------------------------------- interface de l'analyste
+    @app.get("/{full_path:path}", include_in_schema=False)
+    def frontend(full_path: str):
+        if full_path == "api" or full_path.startswith("api/"):
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "route d'API inconnue")
+        index = STATIC_DIR / "index.html"
+        if not index.exists():
+            return HTMLResponse(
+                "<h1>Interface non construite</h1><p>Exécuter <code>cd frontend && npm install && npm run build</code>"
+                " (ou utiliser l'image Docker). L'API est disponible sous <a href='/api/docs'>/api/docs</a>.</p>",
+                status_code=503)
+        candidate = (STATIC_DIR / full_path).resolve()
+        if full_path and candidate.is_file() and STATIC_DIR.resolve() in candidate.parents:
+            headers = {"Cache-Control": "public, max-age=31536000, immutable"} if full_path.startswith("assets/") else {}
+            return FileResponse(candidate, headers=headers)
+        return FileResponse(index, headers={"Cache-Control": "no-cache"})
 
     return app
 

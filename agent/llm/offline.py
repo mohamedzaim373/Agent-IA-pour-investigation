@@ -53,6 +53,7 @@ LOLBINS = re.compile(r"\\(powershell|pwsh|cmd|rundll32|regsvr32|mshta|certutil|b
                      re.IGNORECASE)
 # Agents d'administration reconnus : leurs scripts encodés sont une source
 # classique de faux positifs.
+HOST_RE = re.compile(r"\b([A-Z][A-Z0-9]{1,14}-[A-Z0-9-]{1,14})\b")
 SYSTEM_DIRS = re.compile(r"^[a-z]:\\(windows|program files( \(x86\))?)\\", re.IGNORECASE)
 MANAGEMENT_PARENTS = re.compile(r"\\(ccmexec|intunemanagementextension|monitoringhost)\.exe$", re.IGNORECASE)
 
@@ -181,9 +182,31 @@ class OfflineLLM(BaseLLM):
         f = alert.get("fields") or {}
 
         for d in ctx.get("directives", []):
-            if d.get("type") == "impose_lead" and d.get("tool") in tools:
-                add(d["tool"], d.get("args", {}), f"Piste imposée par l'analyste : {d.get('text', '')}",
+            if d.get("type") != "impose_lead":
+                continue
+            text = str(d.get("text", ""))
+            if d.get("tool") in tools:
+                add(d["tool"], d.get("args", {}), f"Piste imposée par l'analyste : {text}",
                     "consigne de l'analyste (EF-20)")
+                continue
+            # Piste en texte libre : observables et hôtes cités par l'analyste.
+            from agent.entities import extract_observables
+
+            why = f"piste imposée par l'analyste (EF-20) : {text[:120]}"
+            for o in extract_observables({"fields": {"description": text}}):
+                if o["type"] in {"ip", "domain", "url", "sha256", "sha1", "md5"}:
+                    if t0 is not None:
+                        add("search_logs", {"ioc": o["value"], "start": _iso(t0 - timedelta(hours=12)),
+                                            "end": _iso(t0 + timedelta(hours=12)), "index": "wazuh-archives-*",
+                                            "limit": 200}, f"Rechercher {o['value']} dans les journaux", why)
+                    add("misp_lookup", {"value": o["value"], "type": o["type"]}, f"Vérifier {o['value']} dans MISP", why)
+                    if not o.get("internal"):
+                        add("ti_lookup", {"value": o["value"], "type": o["type"]}, f"Réputation de {o['value']}", why)
+            for host in sorted(set(HOST_RE.findall(text))):
+                if t0 is not None:
+                    add("search_logs", {"host": host, "start": _iso(t0 - timedelta(minutes=60)),
+                                        "end": _iso(t0 + timedelta(minutes=60)), "index": "wazuh-archives-*",
+                                        "limit": 200}, f"Activité de l'hôte {host} autour de l'alerte", why)
 
         if ctx.get("mode") == "initial" and t0 is not None:
             add("search_logs", {"host": host, "start": _iso(t0 - timedelta(minutes=60)),

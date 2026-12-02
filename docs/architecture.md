@@ -39,7 +39,7 @@ inscrite dans le rapport (`stop_reason`).
 
 ## Exemple : PowerShell encodé (scénario S1)
 
-1. Wazuh transmet l'alerte 100200 (`POST /alerts/wazuh` ou scénario simulé).
+1. Wazuh transmet l'alerte 100200 (`POST /api/alerts/wazuh`), qui l'ajoute à la file d'alertes.
 2. L'agent décode la commande, extrait `203.0.113.45` et l'URL de téléchargement, et planifie :
    journaux de l'hôte à ±1 h, arbre de processus, vérification des observables.
 3. La passerelle autorise les lectures internes (niveau N1 ou N2) ; au niveau N1, les
@@ -69,7 +69,8 @@ inscrite dans le rapport (`stop_reason`).
 | `connectors/` | Wazuh (OpenSearch), MISP, VirusTotal, AbuseIPDB (+ cache), simulation |
 | `rag/` | Chargeur STIX, découpage en fragments `Txxxx#k`, BM25 + embeddings, RRF, reranking |
 | `evidence/` | Schéma SQL, mémoire de preuves, rendu du rapport |
-| `app/` | API FastAPI, interface Streamlit, jetons, exécution en arrière-plan |
+| `app/` | Application unifiée : API FastAPI (/api), service de l'interface (/), file d'alertes, vues, santé, évaluation, jetons |
+| `frontend/` | Interface de l'analyste (React, TanStack Router et Query, Tailwind, shadcn/ui), construite dans `app/static/` |
 
 ## Déploiement (chapitre 11)
 

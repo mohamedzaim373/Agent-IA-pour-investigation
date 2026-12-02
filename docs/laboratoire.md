@@ -61,7 +61,7 @@ Ajouter le canal Sysmon et le journal Sécurité dans la configuration de l'agen
 cp .env.example .env            # BACKEND=live, WAZUH_*, MISP_*, clés TI, WEBHOOK_TOKEN, mots de passe
 docker compose --profile misp up -d --build
 python -m scripts.seed_misp     # IOC des scénarios dans MISP
-docker compose exec api python -m scripts.create_token jdupont
+docker compose exec app python -m scripts.create_token jdupont
 ```
 
 ### 4. Vérification du jalon J1

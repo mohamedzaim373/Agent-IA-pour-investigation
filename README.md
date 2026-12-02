@@ -47,33 +47,59 @@ laboratoire : [docs/laboratoire.md](docs/laboratoire.md) ·
 
 ## Démarrage rapide
 
+Une seule application : l'interface de l'analyste et l'API sont servies par le même processus,
+sur le même port (`/` pour l'interface, `/api` pour l'API, `/api/docs` pour sa documentation).
+
 ```bash
 python3 -m venv .venv && . .venv/bin/activate
 pip install -r requirements.txt
-cp .env.example .env                       # LLM_PROVIDER=offline par défaut : aucune clé requise
+cp .env.example .env                       # LLM_PROVIDER=offline et BACKEND=simulation par défaut : aucune clé requise
 
-pytest                                     # 125 tests (1 test PostgreSQL ignoré sans base)
-python -m agent.runner --scenario S1 --approve auto   # une investigation complète
+python -m scripts.create_token jdupont     # jeton d'accès de l'analyste (affiché une fois)
+uvicorn app.api:app --port 8000            # → http://localhost:8000 (coller le jeton à la connexion)
+```
+
+L'interface déjà construite est fournie dans `app/static/`. Après une modification du frontend :
+
+```bash
+cd frontend && npm ci && npm run build     # reconstruit app/static/ (typage TypeScript compris)
+npm run dev                                # développement : http://localhost:5173, /api relayé vers :8000
+```
+
+Tests et outils en ligne de commande :
+
+```bash
+pytest                                     # tests Python (agent, passerelle, API, audit…)
+cd frontend && npm test                    # tests du frontend (vérification locale de la chaîne d'audit)
+scripts/run_e2e.sh                         # parcours complet de l'analyste dans un vrai navigateur (Playwright)
+python -m agent.runner --scenario S1 --approve auto   # une investigation en ligne de commande
 python -m evaluation.run_eval              # évaluation sur les 5 scénarios
 python -m gateway.audit verify             # intégrité du journal d'audit
 ```
 
-Service et interface :
+Avec Docker (ENF-08) : l'image construit l'interface (Node) puis la sert avec l'API (Python).
 
 ```bash
-python -m scripts.create_token jdupont     # jeton d'accès de l'analyste (affiché une fois)
-uvicorn app.api:app --port 8000            # API (documentation : http://localhost:8000/docs)
-streamlit run app/ui.py                    # interface : http://localhost:8501
-```
-
-Avec Docker (ENF-08) :
-
-```bash
-docker compose up -d --build                         # API + interface
+docker compose up -d --build                         # application unifiée sur :8000
 docker compose --profile postgres --profile ollama up -d   # + PostgreSQL et LLM local
 docker compose --profile misp up -d                  # + MISP
-docker compose exec api python -m scripts.create_token jdupont
+docker compose exec app python -m scripts.create_token jdupont
 ```
+
+### L'interface de l'analyste
+
+| Écran | Ce qu'il permet (toutes les données viennent du service) |
+|---|---|
+| Tableau de bord | Statistiques réelles (alertes à traiter, enquêtes, validations, actions bloquées, injections), investigations récentes, état des connecteurs |
+| Alertes | File des alertes Wazuh (webhook, synchronisation avec l'indexeur, alerte collée, saisie manuelle), lancement avec choix du niveau d'autonomie, classement sans suite motivé |
+| Investigation | Suivi en direct (plan, appels d'outils, hypothèses, validations), arrêt manuel, consignes à l'agent, observables enrichis, chronologie (provisoire puis argumentée), matrice ATT&CK, rapport, traçabilité |
+| Approbations | Demandes en attente (approuver / refuser avec motif) et historique complet des décisions |
+| Journal d'audit | Entrées chaînées, filtres, vérification de la chaîne **dans le navigateur** et sur le serveur |
+| Politique | `config/policy.yaml` tel qu'appliqué : matrice niveaux × risques, budgets, outils, droits de votre rôle |
+| Évaluation | Campagnes sur les scénarios du laboratoire lancées depuis l'interface, résultats et historique |
+| Paramètres | État du service, modèle de langage, contrôle réel des connecteurs |
+
+Détail des écrans et des routes : [docs/interface.md](docs/interface.md).
 
 ### Choisir le modèle de langage (ENF-07)
 
@@ -100,7 +126,9 @@ rag/           base ATT&CK embarquée (STIX v18, 706 techniques), découpage, em
 evidence/      base de données (SQLite/PostgreSQL), mémoire de preuves, rapport Markdown et graphique
 lab/           scénarios S1–S5, règles et intégration Wazuh, configuration Sysmon, scripts Atomic Red Team
 evaluation/    indicateurs du chapitre 14 et campagne d'évaluation
-app/           API FastAPI, interface Streamlit, authentification, exécution en arrière-plan
+app/           application unifiée : API FastAPI (/api), service de l'interface (/), file d'alertes,
+               vues, santé des connecteurs, campagnes d'évaluation, jetons ; app/static = interface construite
+frontend/      interface de l'analyste (React, TanStack Router et Query, Tailwind, shadcn/ui), tests et parcours e2e
 scripts/       jetons d'accès, alimentation de MISP
 tests/         tests unitaires et de bout en bout
 notebooks/     démonstration
@@ -131,8 +159,9 @@ voir [docs/evaluation.md](docs/evaluation.md).
 | EF-07 à EF-11 : Wazuh, TI, MISP, ATT&CK, pivot | `connectors/`, `rag/` | `test_connectors.py`, `test_rag.py` |
 | EF-12 : règles Sigma proposées (non déployées) | `agent/llm/offline.py` | rapport S1 à S3, S5 |
 | EF-13 à EF-15 : chronologie sourcée, fait / inférence, rapport | `agent/validator.py`, `evidence/report.py` | `test_validator.py`, `test_hallucinating_llm_is_corrected` |
-| EF-16 à EF-18 : interface, export, suivi temps réel | `app/ui.py`, `app/api.py` | `test_api.py` |
-| EF-19, EF-20 : validation humaine, correction | `gateway/approval.py`, directives | `test_approval_flow_at_n0`, `test_analyst_directive…` |
+| EF-01 : file d'alertes (webhook, synchronisation, saisie) | `app/alerts.py`, écran Alertes | `test_api.py` |
+| EF-16 à EF-18 : interface, export, suivi temps réel | `frontend/`, `app/api.py`, `app/views.py` | `test_api.py`, `frontend/e2e/parcours-analyste.cjs` |
+| EF-19, EF-20 : validation humaine, correction, arrêt manuel | `gateway/approval.py`, `app/run_manager.py` | `test_approval_flow_at_n0`, `test_directive_reaches_the_agent`, `test_manual_stop` |
 | GP-01 à GP-08 : moindre privilège, politique, identité, schémas, budgets, secrets, injection, confidentialité | `gateway/` | `test_gateway.py`, `test_policy.py`, `test_injection.py`, `test_privacy.py` |
 | GT-01 à GT-05 : journalisation, chaînage, preuve ↔ audit, approbations, versions | `gateway/audit.py`, `evidence/store.py`, `gateway/run_metadata.py` | `test_audit_chain.py`, `test_scenario_verdict_and_traceability` |
 | ENF-01 à ENF-08 | voir [docs/evaluation.md](docs/evaluation.md) | `evaluation/run_eval.py` |

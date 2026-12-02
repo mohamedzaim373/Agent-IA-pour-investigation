@@ -107,6 +107,19 @@ class EvidenceStore:
                 .values(status=status, verdict=verdict, stop_reason=stop_reason, finished_at=utcnow())
             )
 
+    def update_metadata(self, investigation_id: str, patch: dict[str, Any]) -> None:
+        """Complète les métadonnées d'une investigation (plan final, consommation, etc.)."""
+        with self._lock, self.engine.begin() as conn:
+            row = conn.execute(
+                select(investigations.c.metadata_json).where(investigations.c.id == investigation_id)
+            ).first()
+            if row is None:
+                return
+            meta = json.loads(row.metadata_json or "{}")
+            meta.update(patch)
+            conn.execute(investigations.update().where(investigations.c.id == investigation_id)
+                         .values(metadata_json=canonical_json(meta)))
+
     def get_investigation(self, investigation_id: str) -> dict[str, Any] | None:
         with self.engine.connect() as conn:
             row = conn.execute(select(investigations).where(investigations.c.id == investigation_id)).mappings().first()

@@ -55,6 +55,10 @@ class MispConnector:
         self.session.headers.update({"Authorization": key, "Accept": "application/json",
                                      "Content-Type": "application/json"})
 
+    def ping(self) -> dict[str, Any]:
+        data = http_json(self.session, "GET", f"{self.url}/servers/getVersion", timeout=5)
+        return {"version": (data or {}).get("version")}
+
     def lookup(self, args: MispLookupArgs) -> dict[str, Any]:
         body = {"returnFormat": "json", "value": args.value, "limit": 20, "includeEventTags": True,
                 "includeContext": True}

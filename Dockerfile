@@ -1,4 +1,15 @@
-# Image des services de l'agent (API FastAPI et interface Streamlit) — ENF-08
+# Application unifiée : interface de l'analyste (React) + API et agent (FastAPI) — ENF-08
+# Une seule image, un seul processus, un seul port : http://<hôte>:8000
+
+# --- Étape 1 : construction de l'interface (frontend/ -> app/static/) --------------
+FROM node:22-slim AS frontend
+WORKDIR /build/frontend
+COPY frontend/package.json frontend/package-lock.json ./
+RUN npm ci --no-audit --no-fund
+COPY frontend/ ./
+RUN npm run build
+
+# --- Étape 2 : service Python --------------------------------------------------------
 FROM python:3.12-slim
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
@@ -12,6 +23,7 @@ COPY requirements.txt .
 RUN pip install -r requirements.txt
 
 COPY . .
+COPY --from=frontend /build/app/static ./app/static
 
 # Utilisateur sans privilèges ; seules les données d'exécution sont inscriptibles.
 RUN useradd --create-home --uid 1000 investigator \
@@ -19,9 +31,9 @@ RUN useradd --create-home --uid 1000 investigator \
     && chown -R investigator:investigator /app/investigation_lab
 USER investigator
 
-EXPOSE 8000 8501
+EXPOSE 8000
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=60s --retries=3 \
-    CMD python -c "import urllib.request,sys; urllib.request.urlopen('http://localhost:8000/health', timeout=4)" || exit 1
+    CMD python -c "import urllib.request; urllib.request.urlopen('http://localhost:8000/api/health', timeout=4)" || exit 1
 
 CMD ["uvicorn", "app.api:app", "--host", "0.0.0.0", "--port", "8000"]

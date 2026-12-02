@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+# Validation de bout en bout de l'application unifiée dans un vrai navigateur.
+# Démarre le service sur une base neuve (laboratoire simulé), crée les jetons de démonstration,
+# construit l'interface si nécessaire, puis exécute frontend/e2e/parcours-analyste.cjs.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+PORT="${PORT:-8765}"
+WORK="$(mktemp -d)"
+export DATA_DIR="$WORK/data" RUNS_DIR="$WORK/runs" BACKEND=simulation LLM_PROVIDER="${LLM_PROVIDER:-offline}" WEBHOOK_TOKEN=e2e
+[ -f app/static/index.html ] || (cd frontend && npm ci && npm run build)
+ANALYST_TOKEN="$(python -m scripts.create_token jdupont | tail -1)"
+AUDITOR_TOKEN="$(python -m scripts.create_token aaudit | tail -1)"
+uvicorn app.api:app --port "$PORT" > "$WORK/service.log" 2>&1 &
+SERVICE=$!
+trap 'kill $SERVICE 2>/dev/null || true' EXIT
+for _ in $(seq 1 60); do curl -sf "http://localhost:$PORT/api/health" > /dev/null && break; sleep 1; done
+BASE_URL="http://localhost:$PORT" ANALYST_TOKEN="$ANALYST_TOKEN" AUDITOR_TOKEN="$AUDITOR_TOKEN" SHOTS_DIR="$WORK" \
+  node frontend/e2e/parcours-analyste.cjs
+echo "Captures d'écran : $WORK/shots"

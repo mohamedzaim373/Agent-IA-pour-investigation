@@ -21,3 +21,6 @@ dist/
 .ipynb_checkpoints/
 .cache/
 chroma/
+
+# Frontend
+frontend/node_modules/

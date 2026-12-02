@@ -329,6 +329,22 @@ class WazuhIndexerConnector:
         return {"size": args.limit, "sort": [{"timestamp": {"order": "asc"}}],
                 "query": {"bool": {"filter": filters, "must": must}}}
 
+    def recent_alerts(self, *, level_min: int = 0, hours: int = 24, limit: int = 200) -> list[dict[str, Any]]:
+        """Dernières alertes de wazuh-alerts-* (lecture seule), pour alimenter la file d'alertes."""
+        query = {
+            "size": limit,
+            "sort": [{"timestamp": {"order": "desc"}}],
+            "query": {"bool": {"filter": [
+                {"range": {"timestamp": {"gte": f"now-{int(hours)}h"}}},
+                {"range": {"rule.level": {"gte": int(level_min)}}},
+            ]}},
+        }
+        return self._search("wazuh-alerts-*", query)
+
+    def ping(self) -> dict[str, Any]:
+        data = http_json(self.session, "GET", f"{self.url}/", timeout=5)
+        return {"cluster": (data or {}).get("cluster_name"), "version": ((data or {}).get("version") or {}).get("number")}
+
     def search_logs(self, args: SearchLogsArgs) -> dict[str, Any]:
         hits = self._search(args.index, self.build_query(args))
         items = [normalize_event(h) for h in hits]

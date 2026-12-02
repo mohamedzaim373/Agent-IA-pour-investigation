@@ -1,6 +1,6 @@
 # Services de l'agent sur l'hôte Docker du laboratoire (192.168.56.40) — chapitre 11.
 #
-#   docker compose up -d --build                      # API + interface (SQLite, simulation ou live)
+#   docker compose up -d --build                      # application unifiée : interface + API sur :8000
 #   docker compose --profile postgres up -d           # + PostgreSQL pour les preuves et l'audit
 #   docker compose --profile ollama up -d             # + LLM local
 #   docker compose --profile misp up -d               # + MISP (base d'IOC)
@@ -21,23 +21,12 @@ x-agent: &agent
   networks: [lab]
 
 services:
-  api:
+  # Application unifiée : interface de l'analyste (/) et API (/api) dans un seul service.
+  app:
     <<: *agent
     command: ["uvicorn", "app.api:app", "--host", "0.0.0.0", "--port", "8000"]
     ports:
       - "8000:8000"
-
-  ui:
-    <<: *agent
-    command: ["streamlit", "run", "app/ui.py", "--server.port", "8501", "--server.address", "0.0.0.0",
-              "--browser.gatherUsageStats", "false"]
-    environment:
-      API_URL: http://api:8000
-    ports:
-      - "8501:8501"
-    depends_on: [api]
-    healthcheck:
-      disable: true
 
   postgres:
     image: postgres:16.6-alpine

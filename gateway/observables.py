@@ -85,11 +85,35 @@ def is_internal_observable(value: str, otype: str, internal_domains: list[str] |
     return False  # empreintes de fichiers : pas de donnée personnelle
 
 
-def looks_like_domain(value: str) -> bool:
+# Domaines de premier niveau génériques courants. Dans du texte libre (lignes de commande),
+# « Net.WebClient » ou « System.IO » ressemblent à des domaines : seuls les TLD connus
+# (et tous les ccTLD à deux lettres) sont retenus. Les champs structurés (requête DNS,
+# hôte de destination) ne passent pas par ce filtre.
+COMMON_GTLDS = {
+    "com", "net", "org", "info", "biz", "io", "co", "me", "xyz", "top", "online", "site", "club", "app", "dev", "cloud",
+    "tech", "store", "shop", "live", "link", "click", "space", "website", "icu", "vip", "work", "pro", "name", "mobi",
+    "asia", "tel", "edu", "gov", "mil", "int", "arpa", "ovh", "page", "blog", "news", "email", "network", "systems",
+    "services", "support", "solutions", "digital", "agency", "today", "world", "life", "fun", "buzz", "monster", "rest",
+    "cyou", "sbs", "cfd", "bond", "lat", "quest", "best", "host", "press", "group", "global", "center", "company",
+    "download", "win", "bid", "loan", "date", "stream", "trade", "review", "party", "science", "racing", "local",
+}
+
+
+CODE_NAMESPACES = {"system", "microsoft", "net", "windows", "io", "mscorlib", "runtime"}
+
+
+def looks_like_domain(value: str, strict: bool = False) -> bool:
     v = value.lower().rstrip(".")
     if not DOMAIN_RE.fullmatch(v):
         return False
-    return v.rsplit(".", 1)[-1] not in FILE_EXTENSIONS or v.endswith(".local")
+    tld = v.rsplit(".", 1)[-1]
+    if tld in FILE_EXTENSIONS and not v.endswith(".local"):
+        return False
+    if not strict:
+        return True
+    if v.split(".", 1)[0] in CODE_NAMESPACES:  # System.IO, Microsoft.Win32, Net.WebClient…
+        return False
+    return len(tld) == 2 or tld in COMMON_GTLDS
 
 
 def hash_type(value: str) -> str | None:

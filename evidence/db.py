@@ -9,6 +9,8 @@ Tables :
   evidence        mémoire de preuves (observations sourcées)
   reports         rapports produits et résultat de leur validation
   approvals       demandes de validation humaine (EF-19, GT-04)
+  alerts          file des alertes reçues du SIEM (EF-01)
+  evaluations     campagnes d'évaluation lancées depuis l'interface (chapitre 14)
   ti_cache        cache des enrichissements de Threat Intelligence
 """
 
@@ -114,6 +116,40 @@ approvals = Table(
     Column("decided_at", String(40)),
     Column("analyst_id", String(64)),
     Column("reason", Text),
+)
+
+alerts = Table(
+    "alerts",
+    metadata,
+    Column("id", String(128), primary_key=True),
+    Column("received_at", String(40), nullable=False),
+    Column("source", String(32), nullable=False),  # wazuh_sync | wazuh_webhook | manual | json | scenario
+    Column("timestamp", String(40)),
+    Column("rule_id", String(32)),
+    Column("level", Integer, nullable=False, default=0),
+    Column("description", Text, nullable=False),
+    Column("host", String(128)),
+    Column("agent_ip", String(64)),
+    Column("mitre_json", Text, nullable=False, default="[]"),
+    Column("raw_json", Text, nullable=False),
+    Column("status", String(16), nullable=False),  # new | investigating | investigated | dismissed
+    Column("investigation_id", String(64)),
+    Column("scenario_id", String(16)),
+    Column("created_by", String(64)),
+)
+
+evaluations = Table(
+    "evaluations",
+    metadata,
+    Column("id", String(64), primary_key=True),
+    Column("started_at", String(40), nullable=False),
+    Column("finished_at", String(40)),
+    Column("status", String(16), nullable=False),  # running | completed | error
+    Column("requested_by", String(64), nullable=False),
+    Column("params_json", Text, nullable=False),
+    Column("summary_json", Text),
+    Column("rows_json", Text),
+    Column("error", Text),
 )
 
 ti_cache = Table(

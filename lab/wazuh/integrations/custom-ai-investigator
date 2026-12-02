@@ -6,7 +6,7 @@
     chmod 750 /var/ossec/integrations/custom-ai-investigator
 
 Wazuh appelle ce script avec : <fichier_alerte> <api_key> <hook_url>.
-L'alerte est transmise telle quelle à POST /alerts/wazuh, avec le jeton
+L'alerte est transmise telle quelle à POST /api/alerts/wazuh, avec le jeton
 d'intégration dans l'en-tête X-Webhook-Token. Bibliothèque standard uniquement.
 """
 
