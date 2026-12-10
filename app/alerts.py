@@ -84,13 +84,18 @@ class AlertQueue:
         return res.rowcount > 0
 
     def sync(self, siem: Any, *, level_min: int = 0, hours: int = 24, limit: int = 200,
-             analyst_id: str | None = None) -> dict[str, Any]:
-        """Importe les alertes récentes du SIEM (lecture seule de wazuh-alerts-*)."""
+             analyst_id: str | None = None, ingest: Any = None) -> dict[str, Any]:
+        """Importe les alertes récentes du SIEM (lecture seule de wazuh-alerts-*).
+        `ingest` : chaîne automatique (rattachement aux incidents) ; sinon simple ajout à la file."""
         docs = siem.recent_alerts(level_min=level_min, hours=hours, limit=limit)
+        docs = sorted(docs, key=lambda d: str((d.get("_source", d)).get("timestamp") or ""))
         added, invalid = 0, 0
         for doc in docs:
             try:
-                _, created = self.add(doc, source="wazuh_sync", created_by=analyst_id)
+                if ingest is not None:
+                    created = ingest(doc, source="wazuh_sync", created_by=analyst_id or "system")["created"]
+                else:
+                    _, created = self.add(doc, source="wazuh_sync", created_by=analyst_id)
                 added += int(created)
             except ValueError:
                 invalid += 1

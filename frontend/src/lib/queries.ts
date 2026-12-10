@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import type { AlertFilters, Approval, AuditFilters, AutonomyLevel, LaunchRequest } from "@/types/api";
+import type { AlertFilters, Approval, AuditFilters, AutonomyLevel, LaunchRequest, TicketStatus } from "@/types/api";
 import { api, errorMessage } from "./api";
 import { useSettings } from "./settings";
 
@@ -27,6 +27,10 @@ export const qk = {
   correlation: (s: string, id: string) => [s, "correlation", id] as const,
   cve: (s: string, id: string) => [s, "cve", id] as const,
   hostVulns: (s: string, host: string) => [s, "host-vulns", host] as const,
+  incidents: (s: string, status?: string) => [s, "incidents", status ?? "tous"] as const,
+  incident: (s: string, id: string) => [s, "incident", id] as const,
+  pipeline: (s: string) => [s, "pipeline"] as const,
+  tickets: (s: string, status?: string) => [s, "tickets", status ?? "tous"] as const,
 };
 
 export function useMode() {
@@ -312,3 +316,52 @@ export function useKbReindex() {
     onError: (e) => toast.error(errorMessage(e)),
   });
 }
+
+
+// ------------------------------------------------ chaîne automatique : incidents, tickets, flux
+export const useIncidents = (status?: string) => {
+  const { mode, enabled } = useMode();
+  return useQuery({ queryKey: qk.incidents(mode, status), queryFn: () => api.incidents(status), enabled, refetchInterval: 4_000 });
+};
+export const useIncident = (id: string) => {
+  const { mode, enabled } = useMode();
+  return useQuery({ queryKey: qk.incident(mode, id), queryFn: () => api.incident(id), enabled, refetchInterval: 4_000 });
+};
+export const usePipeline = () => {
+  const { mode, enabled } = useMode();
+  return useQuery({ queryKey: qk.pipeline(mode), queryFn: () => api.pipeline(), enabled, refetchInterval: 4_000 });
+};
+export const useTickets = (status?: string) => {
+  const { mode, enabled } = useMode();
+  return useQuery({ queryKey: qk.tickets(mode, status), queryFn: () => api.tickets(status), enabled, refetchInterval: 8_000 });
+};
+
+function useSocMutation<A, R>(fn: (a: A) => Promise<R>, ok: (r: R, a: A) => string) {
+  const qc = useQueryClient();
+  const { mode } = useMode();
+  return useMutation({
+    mutationFn: fn,
+    onSuccess: (r, a) => {
+      toast.success(ok(r, a));
+      for (const k of ["incidents", "incident", "pipeline", "tickets", "alerts", "investigations"]) {
+        void qc.invalidateQueries({ queryKey: [mode, k] });
+      }
+    },
+    onError: (e) => toast.error(errorMessage(e)),
+  });
+}
+export const useReplay = () =>
+  useSocMutation((a: { scenario: string; speed?: number }) => api.replay(a.scenario, a.speed),
+    (r) => `Rejeu du scénario ${r.scenario} : ${r.total} alertes envoyées dans la chaîne comme par Wazuh.`);
+export const usePollWazuh = () =>
+  useSocMutation(() => api.pollWazuh(), (r) => `Wazuh lu : ${r.fetched} alerte(s), ${r.added} nouvelle(s).`);
+export const useReinvestigate = () =>
+  useSocMutation((id: string) => api.reinvestigate(id), (r) => `Nouvelle investigation de ${r.id} lancée.`);
+export const useCloseIncident = () =>
+  useSocMutation((a: { id: string; reason: string }) => api.closeIncident(a.id, a.reason), (r) => `Incident ${r.id} clos.`);
+export const useTicketNote = () =>
+  useSocMutation((a: { id: string; text: string }) => api.addTicketNote(a.id, a.text), (r) => `Note ajoutée au ticket ${r.id}.`);
+export const useTicketStatus = () =>
+  useSocMutation((a: { id: string; status: TicketStatus }) => api.setTicketStatus(a.id, a.status), (r) => `Ticket ${r.id} : ${r.status_label}.`);
+export const useSyncTickets = () =>
+  useSocMutation(() => api.syncTickets(), (r) => `Synchronisation ${r.provider} : ${r.updated} ticket(s) mis à jour.`);

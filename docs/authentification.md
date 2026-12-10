@@ -4,31 +4,39 @@ L'application accepte trois modes, choisis par `AUTH_MODE` :
 
 | Mode | Analystes | Usage |
 |---|---|---|
-| `token` (défaut) | jeton délivré par `python -m scripts.create_token <analyste>` | développement, tests, laboratoire sans Keycloak |
-| `keycloak` | connexion Keycloak (OpenID Connect) | exploitation : identifiants, MFA et sessions gérés par Keycloak |
-| `mixed` | Keycloak, et jetons de service acceptés | transition, scripts et tests automatisés |
+| `keycloak` (défaut) | **e-mail + mot de passe** saisis dans la page de connexion, vérifiés par Keycloak | exploitation |
+| `mixed` | idem, et jetons de service acceptés | scripts et outils |
+| `token` | jeton délivré par `python -m scripts.create_token <analyste>` | tests automatisés uniquement |
 
 L'intégration Wazuh (`POST /api/alerts/wazuh`) garde son propre secret (`WEBHOOK_TOKEN`) dans tous les modes.
 
 ## Fonctionnement
 
 ```
-navigateur ──(1) Authorization Code + PKCE──► Keycloak (realm soc)
-     │  ◄──(2) jeton d'accès JWT (5 min), rafraîchi automatiquement
-     └──(3) Authorization: Bearer <JWT> ──► API (/api/*)
+navigateur ──(1) POST /api/auth/login {email, mot de passe}──► API ──(2) grant « password »──► Keycloak (realm soc)
+     ▲                                                          │  ◄── jeton d'accès (5 min) + jeton de rafraîchissement
+     └──(3) Set-Cookie soc_at / soc_rt (HttpOnly, SameSite=Strict, Path=/api) ◄─┘
+navigateur ──(4) requêtes /api/* (cookie + en-tête X-SOC-Client) ──► API
                                              ├─ signature vérifiée avec les clés publiques du realm (JWKS)
                                              ├─ émetteur, expiration, type (accès), destinataire (soc-investigator)
+                                             ├─ jeton expiré → renouvelé avec soc_rt, cookies remplacés
                                              └─ rôles Keycloak → droits de config/analysts.yaml
 ```
 
-- **Client public + PKCE (S256)** : aucun secret dans le navigateur ni dans le code de l'interface. Le flux
-  implicite et l'échange direct identifiant / mot de passe (« direct access grants ») sont désactivés.
-- **Jeton en mémoire** : le jeton d'accès n'est jamais écrit dans le stockage du navigateur ; au rechargement
-  de la page, la session Keycloak est restaurée sans nouvelle saisie (vérification silencieuse `check-sso`).
-- **Rafraîchissement** : avant chaque requête, le jeton est renouvelé s'il expire dans moins de 30 s.
-- **Déconnexion** : ferme la session de l'application et la session SSO Keycloak.
-- **Configuration découverte** : l'interface lit le mode et le realm sur `GET /api/auth/config` (route
-  publique, sans secret) : la même construction de l'interface sert dans tous les déploiements.
+- **Page de connexion de l'application** : l'analyste saisit son e-mail (`jdupont@lab.local`) ou son
+  identifiant, et son mot de passe. Le service les transmet à Keycloak (client `soc-investigator`, « direct
+  access grants ») et ne les conserve ni ne les journalise jamais. Les échecs sont journalisés
+  (`login_failed`, identifiant seulement) et la protection contre la force brute de Keycloak s'applique
+  (blocage après 5 échecs).
+- **Jetons hors de portée du JavaScript** : les jetons Keycloak sont placés dans des cookies `HttpOnly` limités
+  à `/api` ; rien n'est écrit dans `localStorage` ou `sessionStorage`. Mettre `COOKIE_SECURE=true` en HTTPS.
+- **Protection CSRF** : `SameSite=Strict`, et toute requête modifiante authentifiée par cookie doit porter
+  l'en-tête `X-SOC-Client: 1` (impossible à ajouter depuis un formulaire d'un autre site).
+- **Rafraîchissement transparent** : quand le jeton d'accès expire, le service le renouvelle avec le jeton de
+  rafraîchissement ; la session survit au rechargement de la page.
+- **Déconnexion** : `POST /api/auth/logout` ferme la session Keycloak (endpoint `logout`) et efface les cookies.
+- **Configuration découverte** : l'interface lit le mode sur `GET /api/auth/config` (route publique, sans
+  secret) ; le champ jeton n'apparaît qu'en `AUTH_MODE=token`.
 
 ### Contrôles du service (`app/oidc.py`)
 
@@ -64,11 +72,11 @@ SOC_APP_URL=http://192.168.56.40:8000           # redirections autorisées
 KEYCLOAK_ADMIN_PASSWORD=<mot de passe administrateur>
 SOC_DEMO_PASSWORD=<12 caractères minimum>
 
-docker compose --profile keycloak up -d --build
+docker compose up -d --build                    # Keycloak démarre avec l'application
 ```
 
 Le realm `config/keycloak/soc-realm.json` est importé au premier démarrage : client `soc-investigator`, rôles,
-marqueur d'audience, politique de mot de passe (12 caractères, différent de l'identifiant), protection contre la
+connexion par e-mail autorisée, marqueur d'audience, politique de mot de passe (12 caractères, différent de l'identifiant), protection contre la
 force brute (blocage après 5 échecs), jetons d'accès de 5 minutes, et quatre comptes de démonstration
 (`jdupont` analyste, `mmanager` responsable, `aaudit` auditeur, `jjunior` junior) avec le mot de passe
 `SOC_DEMO_PASSWORD`. Console d'administration : `KEYCLOAK_URL/admin` (compte `admin`).
@@ -95,7 +103,9 @@ AUTH_MODE=keycloak KEYCLOAK_URL=http://localhost:8081 uvicorn app.api:app --port
 - `tests/test_oidc.py` : jetons valides, cumul des rôles, expirés, autre realm, autre application, jeton
   d'identité, clé inconnue, sans signature, confusion HS256, sans rôle SOC, modes `keycloak` et `mixed`,
   rotation des clés, investigation et validation menées par des utilisateurs Keycloak, auditeur en lecture seule.
-- `frontend/e2e/connexion-keycloak.cjs` : parcours réel avec un serveur Keycloak 26.5 et Chromium (refus d'un
-  mauvais mot de passe, connexion PKCE, jeton absent du stockage, investigation sous l'identité Keycloak, session
-  restaurée au rechargement, déconnexion SSO, auditeur, journalisation des connexions) — 12 vérifications.
-  Le rafraîchissement a été vérifié avec des jetons de 45 s : quatre jetons successifs, aucune réponse 401.
+- `tests/test_oidc.py` (connexion) : e-mail + mot de passe, mauvais mot de passe, cookies HttpOnly, en-tête CSRF
+  exigé, rafraîchissement d'un jeton expiré, déconnexion.
+- `frontend/e2e/connexion-keycloak.cjs` : parcours réel avec un serveur Keycloak 26.5 et Chromium (formulaire
+  e-mail + mot de passe, refus d'un mauvais mot de passe, jeton absent du stockage et cookie inaccessible au
+  JavaScript, chaîne automatique jusqu'au ticket, session conservée au rechargement, déconnexion, auditeur,
+  journalisation des connexions) — 14 vérifications.

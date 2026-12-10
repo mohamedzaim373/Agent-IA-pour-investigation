@@ -204,13 +204,33 @@ def test_bad_requests(client):
     assert client.get("/api/investigations/INV-inconnue", headers=h(client)).status_code == 404
 
 
-def test_webhook_receives_and_investigates(client, scenarios):
+def wait_incident(client, incident_id, timeout=120):
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        inc = client.get(f"/api/incidents/{incident_id}", headers=h(client)).json()
+        if inc["status"] in {"investigated", "error"} and inc.get("ticket"):
+            return inc
+        time.sleep(0.3)
+    raise AssertionError(f"incident non traité : {inc['status']}")
+
+
+def test_webhook_alert_becomes_incident_investigation_and_ticket(client, scenarios):
     assert client.post("/api/alerts/wazuh", json={"rule": {}}).status_code == 401
-    res = client.post("/api/alerts/wazuh", json=scenarios["S5"]["alert"], headers={"X-Webhook-Token": "secret-webhook"})
-    assert res.status_code == 202 and res.json()["investigation_id"]
-    # Niveau par défaut N1 : la TI externe attend une validation humaine.
-    info = wait_done(client, res.json()["investigation_id"], approve=True)
-    assert info["analyst_id"] == "soc-duty" and info["verdict"] == "true_positive"
+    alert = json.loads(json.dumps(scenarios["S5"]["alert"]))
+    alert["_id"] = "wazuh-live-0001"  # nouvelle alerte (le jeu du laboratoire est déjà dans la file)
+    res = client.post("/api/alerts/wazuh", json=alert, headers={"X-Webhook-Token": "secret-webhook"})
+    assert res.status_code == 202 and res.json()["created"] and res.json()["incident_id"]
+    # Aucun clic : regroupement, investigation automatique (N2, sans attente de validation) puis ticket.
+    inc = wait_incident(client, res.json()["incident_id"])
+    assert inc["status"] == "investigated" and inc["verdict"] in {"true_positive", "needs_investigation", "false_positive"}
+    assert inc["report"]["summary"] and inc["alerts"][0]["id"] == "wazuh-live-0001"
+    info = client.get(f"/api/investigations/{inc['investigation_id']}", headers=h(client)).json()
+    assert info["analyst_id"] == "soc-duty" and info["autonomy_level"] == "N2"
+    ticket = inc["ticket_full"]
+    assert ticket["provider"] == "internal" and ticket["status"] == "new" and inc["id"] in ticket["content"]
+    # Une alerte déjà reçue n'est pas dupliquée
+    again = client.post("/api/alerts/wazuh", json=alert, headers={"X-Webhook-Token": "secret-webhook"}).json()
+    assert not again["created"] and again["incident_id"] == inc["id"]
 
 
 # ------------------------------------------------------- politique, audit, stats

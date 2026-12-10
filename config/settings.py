@@ -49,7 +49,7 @@ def _path(name: str, default: Path) -> Path:
 @dataclass(frozen=True)
 class Settings:
     # --- LLM (ENF-07 : changement de modèle par configuration) ---
-    llm_provider: str = "offline"  # offline | groq | ollama
+    llm_provider: str = "groq"  # groq | ollama | offline (sans clé GROQ_API_KEY : règles hors ligne)
     groq_api_key: str = field(default="", repr=False)
     groq_model: str = "llama-3.3-70b-versatile"
     groq_base_url: str = "https://api.groq.com/openai/v1"
@@ -105,20 +105,60 @@ class Settings:
     webhook_token: str = field(default="", repr=False)
     webhook_analyst: str = "soc-duty"
 
+    # --- Chaîne automatique : alertes -> incidents corrélés -> investigation -> ticket ---
+    pipeline_enabled: bool = True
+    pipeline_min_level: int = 5          # niveau Wazuh minimal pour ouvrir un incident
+    pipeline_window_min: int = 30        # fenêtre de corrélation (minutes, horodatage des alertes)
+    pipeline_quiet_s: int = 45           # investigation lancée après ce délai sans nouvelle alerte
+    pipeline_max_hold_s: int = 300       # ... ou au plus tard ce délai après la première alerte
+    pipeline_urgent_level: int = 12      # au-delà : délai de regroupement réduit à 10 s
+    pipeline_poll_s: int = 30            # BACKEND=live : lecture périodique de wazuh-alerts-* (0 = désactivé)
+    pipeline_max_parallel: int = 2       # investigations simultanées (quota du LLM)
+    pipeline_autonomy: str = "N2"        # N2 : lectures internes + TI externe sous liste blanche, sans attente
+
+    # --- Ticketing (un ticket par incident investigué) ---
+    ticketing: str = "internal"          # internal | glpi
+    glpi_url: str = ""                   # ex. http://192.168.56.50/glpi (API REST : <url>/apirest.php)
+    glpi_app_token: str = field(default="", repr=False)
+    glpi_user_token: str = field(default="", repr=False)
+    glpi_verify_tls: bool = True
+    glpi_entity_id: int = 0
+    glpi_category_id: int = 0            # catégorie ITIL « Incident de sécurité » (0 = aucune)
+    glpi_requester_group_id: int = 0     # groupe technicien assigné (0 = aucun)
+    soc_app_url: str = "http://localhost:8000"  # liens vers le tableau de bord dans les tickets
+
     # --- Authentification de l'interface et de l'API ---
     # token : jetons délivrés par scripts.create_token ; keycloak : OpenID Connect (Keycloak) ;
     # mixed : les deux (jetons pour les scripts, Keycloak pour les analystes).
-    auth_mode: str = "token"
+    auth_mode: str = "keycloak"
     keycloak_url: str = ""            # adresse publique (navigateur, émetteur des jetons)
     keycloak_internal_url: str = ""   # adresse vue par le service (JWKS) ; défaut : keycloak_url
     keycloak_realm: str = "soc"
     keycloak_client_id: str = "soc-investigator"
     keycloak_audience: str = ""       # défaut : keycloak_client_id
     keycloak_verify_tls: bool = True
+    cookie_secure: bool = False       # cookies de session « Secure » (HTTPS)
 
     @property
     def keycloak_issuer(self) -> str:
         return f"{self.keycloak_url.rstrip('/')}/realms/{self.keycloak_realm}"
+
+    @property
+    def effective_llm(self) -> str:
+        """Fournisseur réellement utilisé : sans clé Groq, l'agent bascule sur le modèle à règles."""
+        if self.llm_provider == "groq" and not self.groq_api_key:
+            return "offline"
+        return self.llm_provider
+
+    @property
+    def keycloak_token_url(self) -> str:
+        base = (self.keycloak_internal_url or self.keycloak_url).rstrip("/")
+        return f"{base}/realms/{self.keycloak_realm}/protocol/openid-connect/token"
+
+    @property
+    def keycloak_logout_url(self) -> str:
+        base = (self.keycloak_internal_url or self.keycloak_url).rstrip("/")
+        return f"{base}/realms/{self.keycloak_realm}/protocol/openid-connect/logout"
 
     @property
     def keycloak_jwks_url(self) -> str:
@@ -141,7 +181,7 @@ class Settings:
 def load_settings(**overrides) -> Settings:
     """Construit la configuration depuis l'environnement ; `overrides` sert aux tests."""
     values = dict(
-        llm_provider=_env("LLM_PROVIDER", "offline").lower(),
+        llm_provider=_env("LLM_PROVIDER", "groq").lower(),
         groq_api_key=_env("GROQ_API_KEY"),
         groq_model=_env("GROQ_MODEL", Settings.groq_model),
         groq_base_url=_env("GROQ_BASE_URL", Settings.groq_base_url),
@@ -184,7 +224,26 @@ def load_settings(**overrides) -> Settings:
         abusech_auth_key=_env("ABUSECH_AUTH_KEY"),
         webhook_token=_env("WEBHOOK_TOKEN"),
         webhook_analyst=_env("WEBHOOK_ANALYST", "soc-duty"),
-        auth_mode=_env("AUTH_MODE", "token").lower(),
+        pipeline_enabled=_env_bool("PIPELINE_ENABLED", True),
+        pipeline_min_level=_env_int("PIPELINE_MIN_LEVEL", 5),
+        pipeline_window_min=_env_int("PIPELINE_WINDOW_MIN", 30),
+        pipeline_quiet_s=_env_int("PIPELINE_QUIET_S", 45),
+        pipeline_max_hold_s=_env_int("PIPELINE_MAX_HOLD_S", 300),
+        pipeline_urgent_level=_env_int("PIPELINE_URGENT_LEVEL", 12),
+        pipeline_poll_s=_env_int("PIPELINE_POLL_S", 30),
+        pipeline_max_parallel=_env_int("PIPELINE_MAX_PARALLEL", 2),
+        pipeline_autonomy=_env("PIPELINE_AUTONOMY", "N2").upper(),
+        ticketing=_env("TICKETING", "internal").lower(),
+        glpi_url=_env("GLPI_URL"),
+        glpi_app_token=_env("GLPI_APP_TOKEN"),
+        glpi_user_token=_env("GLPI_USER_TOKEN"),
+        glpi_verify_tls=_env_bool("GLPI_VERIFY_TLS", True),
+        glpi_entity_id=_env_int("GLPI_ENTITY_ID", 0),
+        glpi_category_id=_env_int("GLPI_CATEGORY_ID", 0),
+        glpi_requester_group_id=_env_int("GLPI_GROUP_ID", 0),
+        soc_app_url=_env("SOC_APP_URL", "http://localhost:8000"),
+        cookie_secure=_env_bool("COOKIE_SECURE", False),
+        auth_mode=_env("AUTH_MODE", "keycloak").lower(),
         keycloak_url=_env("KEYCLOAK_URL"),
         keycloak_internal_url=_env("KEYCLOAK_INTERNAL_URL"),
         keycloak_realm=_env("KEYCLOAK_REALM", "soc"),

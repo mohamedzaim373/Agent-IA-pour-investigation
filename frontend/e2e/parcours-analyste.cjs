@@ -46,15 +46,16 @@ async function waitText(page, text, timeout = 30000) {
   const expectedAlerts = (await (await fetch(BASE + "/api/alerts?status=new", { headers: { Authorization: "Bearer " + TOK } })).json()).length;
   const expectedScenarios = (await (await fetch(BASE + "/api/scenarios", { headers: { Authorization: "Bearer " + TOK } })).json()).length;
 
-  // 1. Connexion et tableau de bord
+  // 1. Connexion, centre d'opérations et indicateurs
   await login(page, TOK);
+  await page.getByRole("heading", { name: "Centre d'opérations" }).waitFor();
+  ok("connexion et centre d'opérations", (await page.title()).startsWith("Centre d'opérations"), await page.title());
+  await page.screenshot({ path: path.join(W, "shots", "01-operations.png") });
+  await page.click("nav >> text=Indicateurs");
   await waitText(page, "Alertes à traiter");
   await page.waitForFunction(() => !document.body.innerText.includes("Alertes à traiter\n…"));
   const statAlerts = await page.locator("text=Alertes à traiter").locator("xpath=..").innerText();
-  ok("connexion par jeton et tableau de bord", statAlerts.includes(String(expectedAlerts)), statAlerts.replace(/\n/g, " "));
-  await waitText(page, "Laboratoire simulé".toLowerCase().replace("l", "l")).catch(() => {});
-  await page.screenshot({ path: path.join(W, "shots", "01-dashboard.png") });
-  ok("titre de l'onglet", (await page.title()).startsWith("Tableau de bord"), await page.title());
+  ok("indicateurs servis par le serveur", statAlerts.includes(String(expectedAlerts)), statAlerts.replace(/\n/g, " "));
 
   // 2. File d'alertes et lancement depuis une alerte (niveau par défaut N1)
   await page.click("nav >> text=Alertes");
@@ -194,6 +195,23 @@ async function waitText(page, text, timeout = 30000) {
   const evalRows = await page.locator("text=Résultats par scénario").locator("xpath=ancestor::section").locator("tbody tr").count();
   ok("campagne d'évaluation", evalRows === expectedScenarios, `${evalRows} scénarios`);
   await page.screenshot({ path: path.join(W, "shots", "13-evaluation.png"), fullPage: true });
+
+  // 10 bis. Chaîne automatique : rejeu S6 → incident corrélé → investigation → ticket SOC
+  await page.goto(BASE + "/");
+  await page.getByRole("button", { name: "Rejouer" }).click();
+  let inc = null;
+  for (let i = 0; i < 120 && !inc; i++) {
+    const list = await (await fetch(BASE + "/api/incidents", { headers: { Authorization: "Bearer " + TOK } })).json();
+    inc = list.find((x) => x.ticket) || null;
+    if (!inc) await page.waitForTimeout(1000);
+  }
+  ok("chaîne automatique : incident investigué et ticket ouvert", !!inc, inc ? `${inc.id} · ${inc.alert_count} alertes · ${inc.ticket.id}` : "délai dépassé");
+  if (inc) {
+    await page.goto(BASE + "/tickets");
+    await page.getByText(inc.ticket.id).first().waitFor({ timeout: 15000 });
+    ok("ticket visible dans Tickets SOC", true);
+    await page.screenshot({ path: path.join(W, "shots", "13b-tickets.png") });
+  }
 
   // 11. Audit en tant qu'auditeur : vérification locale + serveur
   await page.getByRole("button", { name: "Se déconnecter" }).click();

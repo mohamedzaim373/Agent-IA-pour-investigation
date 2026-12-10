@@ -138,6 +138,68 @@ class KeycloakVerifier:
         return identity
 
 
+KC_ERRORS = {
+    "invalid_grant": "E-mail ou mot de passe incorrect.",
+    "unauthorized_client": "Connexion par mot de passe non autorisée pour ce client Keycloak (activer « Direct access grants »).",
+    "invalid_client": "Client Keycloak inconnu (KEYCLOAK_CLIENT_ID).",
+}
+
+
+class KeycloakPasswordGrant:
+    """Connexion par e-mail et mot de passe : le service transmet les identifiants à Keycloak (flux « password »
+    du client) qui les vérifie (protection contre la force brute, comptes désactivés…) ; le mot de passe n'est ni
+    journalisé ni conservé. Les jetons obtenus sont placés dans des cookies HttpOnly : l'interface ne les voit
+    jamais (aucun jeton dans le stockage du navigateur)."""
+
+    def __init__(self, token_url: str, logout_url: str, client_id: str, verify_tls: bool = True,
+                 post: Callable[[str, dict[str, str]], tuple[int, dict[str, Any]]] | None = None):
+        self.token_url = token_url
+        self.logout_url = logout_url
+        self.client_id = client_id
+        self.verify_tls = verify_tls
+        self._post = post or self._http_post
+
+    def _http_post(self, url: str, data: dict[str, str]) -> tuple[int, dict[str, Any]]:
+        try:
+            resp = requests.post(url, data=data, timeout=10, verify=self.verify_tls)
+        except requests.RequestException as exc:
+            raise AuthError(503, f"Keycloak injoignable : {exc}") from exc
+        try:
+            body = resp.json() if resp.content else {}
+        except ValueError:
+            body = {}
+        return resp.status_code, body
+
+    def _token(self, data: dict[str, str]) -> dict[str, Any]:
+        status, body = self._post(self.token_url, {"client_id": self.client_id, **data})
+        if status == 200 and body.get("access_token"):
+            return body
+        err = str(body.get("error") or "")
+        desc = str(body.get("error_description") or "")
+        if "disabled" in desc.lower():
+            raise AuthError(401, "Compte désactivé ou temporairement bloqué après trop d'échecs. Réessayez plus tard.")
+        if "not fully set up" in desc.lower():
+            raise AuthError(401, "Compte incomplet : une action est requise dans Keycloak (mot de passe, OTP…).")
+        if status >= 500:
+            raise AuthError(503, "Keycloak indisponible.")
+        raise AuthError(401, KC_ERRORS.get(err, f"Connexion refusée par Keycloak ({err or status})."))
+
+    def login(self, username: str, password: str) -> dict[str, Any]:
+        return self._token({"grant_type": "password", "username": username, "password": password, "scope": "openid"})
+
+    def refresh(self, refresh_token: str) -> dict[str, Any]:
+        try:
+            return self._token({"grant_type": "refresh_token", "refresh_token": refresh_token})
+        except AuthError as exc:
+            raise AuthError(401, "session expirée : reconnectez-vous") from exc
+
+    def logout(self, refresh_token: str) -> None:
+        try:
+            self._post(self.logout_url, {"client_id": self.client_id, "refresh_token": refresh_token})
+        except AuthError:
+            pass
+
+
 def looks_like_jwt(token: str) -> bool:
     parts = token.split(".")
     return len(parts) == 3 and all(parts)
@@ -187,7 +249,8 @@ class Authenticator:
 
     def public_config(self, settings: Any) -> dict[str, Any]:
         """Configuration publique pour l'interface (aucun secret : le client est public, PKCE)."""
-        out: dict[str, Any] = {"mode": self.mode, "keycloak": None}
+        out: dict[str, Any] = {"mode": self.mode, "login": "password" if self.mode != "token" else "token",
+                               "keycloak": None}
         if self.mode != "token":
             out["keycloak"] = {"url": settings.keycloak_url.rstrip("/"), "realm": settings.keycloak_realm,
                                "client_id": settings.keycloak_client_id}

@@ -1,9 +1,10 @@
-// Connexion Keycloak de bout en bout (vrai serveur Keycloak, vrai navigateur).
+// Connexion Keycloak par e-mail + mot de passe et chaîne automatique, de bout en bout
+// (vrai serveur Keycloak, vrai navigateur).
 //
 //   BASE_URL=http://localhost:8000 KC_PASSWORD=... node frontend/e2e/connexion-keycloak.cjs
 //
-// Prérequis : application en AUTH_MODE=keycloak ou mixed, realm config/keycloak/soc-realm.json importé
-// (utilisateurs jdupont / aaudit, mot de passe SOC_DEMO_PASSWORD), Playwright pour Node.
+// Prérequis : application en AUTH_MODE=keycloak, BACKEND=simulation, realm config/keycloak/soc-realm.json
+// importé (jdupont@lab.local / aaudit@lab.local, mot de passe SOC_DEMO_PASSWORD), Playwright pour Node.
 const { chromium } = require("playwright");
 const fs = require("fs");
 const path = require("path");
@@ -22,14 +23,12 @@ const ok = (name, cond, detail = "") => {
   console.log(`${cond ? "OK  " : "ÉCHEC"} ${name}${detail ? " — " + detail : ""}`);
 };
 
-async function keycloakLogin(page, username, password) {
+async function login(page, email, password) {
   await page.goto(BASE + "/");
   await page.waitForURL("**/login");
-  await page.getByRole("button", { name: "Se connecter avec Keycloak" }).click();
-  await page.waitForURL(/\/realms\/soc\/protocol\/openid-connect\/auth/);
-  await page.fill("#username", username);
+  await page.fill("#email", email);
   await page.fill("#password", password);
-  await page.click("#kc-login");
+  await page.click("button[type=submit]");
 }
 
 (async () => {
@@ -38,70 +37,69 @@ async function keycloakLogin(page, username, password) {
   const page = await ctx.newPage();
   const errors = [];
   page.on("pageerror", (e) => errors.push(String(e)));
-  const apiAuth = [];
-  page.on("request", (r) => {
-    if (r.url().includes("/api/me")) apiAuth.push(r.headers()["authorization"] || "");
-  });
 
-  // 1. Page de connexion : bouton Keycloak et jeton (mode mixte)
+  // 1. Page de connexion : e-mail et mot de passe, pas de champ jeton
   await page.goto(BASE + "/");
   await page.waitForURL("**/login");
-  ok("page de connexion : bouton Keycloak", await page.getByRole("button", { name: "Se connecter avec Keycloak" }).isVisible());
+  ok("formulaire e-mail + mot de passe", (await page.locator("#email").isVisible()) && (await page.locator("#password").isVisible()));
+  ok("aucun champ jeton", (await page.locator("#token").count()) === 0);
   await page.screenshot({ path: path.join(OUT, "kc-01-login.png") });
 
-  // 2. Mauvais mot de passe : refusé par Keycloak
-  await keycloakLogin(page, "jdupont", "mauvais-mot-de-passe");
-  await page.locator("#input-error, .kc-feedback-text, [id*=error]").first().waitFor({ timeout: 15000 });
-  ok("mot de passe erroné refusé par Keycloak", /realms\/soc/.test(page.url()));
-  await page.screenshot({ path: path.join(OUT, "kc-02-erreur.png") });
+  // 2. Mauvais mot de passe : refusé par Keycloak, message clair
+  await login(page, "jdupont@lab.local", "mauvais-mot-de-passe");
+  const alert = await page.locator("[role=alert]").first().innerText({ timeout: 15000 });
+  ok("mot de passe erroné refusé", alert.includes("incorrect"), alert);
 
-  // 3. Connexion réussie (PKCE) et retour dans l'application
+  // 3. Connexion réussie : session en cookie HttpOnly, aucun jeton visible
   await page.fill("#password", PASSWORD);
-  await page.click("#kc-login");
+  await page.click("button[type=submit]");
   await page.waitForURL(BASE + "/", { timeout: 20000 });
-  await page.getByText("Alertes à traiter").waitFor();
-  const header = await page.locator("header.sticky").innerText();
-  ok("connexion Keycloak et retour sur le tableau de bord", header.includes("Jeanne Dupont") && header.includes("Keycloak"), header.replace(/\n/g, " ").slice(0, 120));
-  ok("jeton Keycloak (JWT) envoyé à l'API", apiAuth.some((h) => h.startsWith("Bearer ey")));
-  const stored = await page.evaluate(() => JSON.stringify(window.localStorage));
-  ok("jeton absent du stockage du navigateur", !stored.includes("eyJ"));
-  await page.screenshot({ path: path.join(OUT, "kc-03-dashboard.png") });
+  await page.getByRole("heading", { name: "Centre d’opérations" }).or(page.getByRole("heading", { name: "Centre d'opérations" })).first().waitFor();
+  const header = await page.locator("header").first().innerText();
+  ok("connexion et centre d'opérations", header.includes("Jeanne Dupont"), header.replace(/\n/g, " ").slice(0, 100));
+  ok("jeton absent du stockage du navigateur", !(await page.evaluate(() => JSON.stringify(localStorage) + JSON.stringify(sessionStorage))).includes("eyJ"));
+  ok("cookie de session inaccessible au JavaScript", (await page.evaluate(() => document.cookie)) === "");
 
-  // 4. Action réelle avec l'identité Keycloak : lancement et validation
-  await page.goto(BASE + "/alerts");
-  await page.locator("tbody tr").first().waitFor();
-  await page.locator("tbody tr", { hasText: "S4-alert-012" }).getByRole("button", { name: "Lancer" }).click();
-  await page.getByRole("dialog").getByRole("button", { name: "Lancer", exact: true }).click();
-  await page.waitForURL("**/investigations/INV-*");
-  await page.getByText("Terminée", { exact: true }).first().waitFor({ timeout: 60000 });
-  await page.getByRole("tab", { name: "Traçabilité" }).click();
-  await page.getByText("analyst:jdupont").first().waitFor({ timeout: 10000 }).catch(() => {});
-  ok("investigation menée sous l'identité Keycloak", (await page.locator("body").innerText()).includes("Analyste : jdupont"));
+  // 4. Chaîne automatique : rejeu S6 → incident corrélé → investigation IA → ticket
+  await page.getByRole("button", { name: "Rejouer" }).click();
+  let inc = null;
+  for (let i = 0; i < 90 && !inc; i++) {
+    const list = await page.evaluate(async () => (await fetch("/api/incidents")).json());
+    inc = list.find((x) => x.ticket) || null;
+    if (!inc) await page.waitForTimeout(1000);
+  }
+  ok("incident corrélé, investigué et ticket ouvert sans clic", !!inc, inc ? `${inc.id} · ${inc.alert_count} alertes · ${inc.ticket.id}` : "délai dépassé");
+  await page.screenshot({ path: path.join(OUT, "kc-02-operations.png") });
+  if (inc) {
+    await page.goto(BASE + "/incidents/" + inc.id);
+    await page.getByText("Histoire de l'attaque").waitFor({ timeout: 15000 });
+    await page.getByText(inc.ticket.id).first().waitFor({ timeout: 15000 });
+    ok("page incident : histoire, analyse et ticket", (await page.getByText("Analyse de l'agent IA").count()) > 0);
+    await page.screenshot({ path: path.join(OUT, "kc-03-incident.png"), fullPage: true });
+  }
 
-  // 5. Rechargement : la session SSO est restaurée sans nouvelle saisie
+  // 5. Rechargement : session conservée (rafraîchissement transparent)
   await page.reload();
-  await page.getByText("Versions enregistrées").first().waitFor({ timeout: 20000 }).catch(() => {});
-  ok("session restaurée après rechargement (check-sso)", !page.url().includes("/login") && (await page.locator("header.sticky").innerText()).includes("Jeanne Dupont"));
+  await page.waitForTimeout(1500);
+  ok("session conservée après rechargement", !page.url().includes("/login"));
 
-  // 6. Déconnexion : session locale et session Keycloak fermées
+  // 6. Déconnexion : session Keycloak fermée, API refusée
   await page.getByRole("button", { name: "Se déconnecter" }).click();
   await page.waitForURL("**/login", { timeout: 20000 });
-  await page.goto(BASE + "/");
-  await page.waitForURL("**/login", { timeout: 20000 });
-  ok("déconnexion SSO (pas de reconnexion automatique)", page.url().endsWith("/login"));
+  const status = await page.evaluate(async () => (await fetch("/api/me")).status);
+  ok("déconnexion (API refusée ensuite)", status === 401, `HTTP ${status}`);
 
-  // 7. Auditeur Keycloak : lecture de l'audit, aucun lancement
-  await keycloakLogin(page, "aaudit", PASSWORD);
+  // 7. Auditeur : lecture de l'audit, aucun lancement
+  await login(page, "aaudit@lab.local", PASSWORD);
   await page.waitForURL(BASE + "/", { timeout: 20000 });
   await page.goto(BASE + "/audit");
   await page.getByRole("button", { name: "Vérifier l'intégrité" }).click();
   await page.getByText("Chaîne intègre").first().waitFor({ timeout: 20000 });
   const body = await page.locator("body").innerText();
-  ok("auditeur Keycloak : vérification de la chaîne", body.includes("Vérification locale"));
-  ok("connexions Keycloak journalisées (session_start)", body.includes("session_start"));
-  await page.screenshot({ path: path.join(OUT, "kc-04-audit.png") });
+  ok("auditeur : vérification de la chaîne", body.includes("Vérification locale"));
+  ok("connexions journalisées", body.includes("session_start") || body.includes("login"));
   await page.goto(BASE + "/alerts");
-  ok("auditeur Keycloak : lancement impossible", !(await page.getByRole("button", { name: "Nouvelle investigation" }).isEnabled()));
+  ok("auditeur : lancement impossible", !(await page.getByRole("button", { name: "Nouvelle investigation" }).isEnabled()));
 
   ok("aucune erreur JavaScript", errors.length === 0, errors.slice(0, 2).join(" | "));
   await browser.close();

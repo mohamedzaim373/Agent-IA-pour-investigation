@@ -16,7 +16,7 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any, Literal
 
-from fastapi import APIRouter, Depends, FastAPI, Header, HTTPException, Query, status
+from fastapi import APIRouter, Depends, FastAPI, Header, HTTPException, Query, Request, Response, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, HTMLResponse, PlainTextResponse
 from pydantic import BaseModel, Field
@@ -26,10 +26,13 @@ from agent.entities import AlertFormatError
 from agent.runner import Investigator
 from app.alerts import AlertQueue
 from app.auth import TokenStore
-from app.oidc import AuthError, JwksCache, build_authenticator
+from app.oidc import AuthError, JwksCache, KeycloakPasswordGrant, build_authenticator
 from app.evaluation_service import EvaluationService
 from app.health import HealthChecker
 from app.kb_api import register_kb_routes
+from app.pipeline import IncidentEngine
+from app.soc_api import register_soc_routes
+from app.ticketing import InternalProvider, TicketingError, TicketService, build_provider
 from app.run_manager import RunManager
 from app.views import Views, approval_view, raw_chain
 from config.settings import Settings, load_settings
@@ -39,6 +42,14 @@ from gateway.audit import AuditEntry
 from gateway.policy import LEVELS, AnalystIdentity
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
+COOKIE_AT, COOKIE_RT = "soc_at", "soc_rt"   # jetons Keycloak en cookies HttpOnly (jamais lisibles par le JavaScript)
+CSRF_HEADER = "x-soc-client"                 # exigé sur les requêtes modifiantes authentifiées par cookie
+SAFE_METHODS = {"GET", "HEAD", "OPTIONS"}
+
+
+class LoginBody(BaseModel):
+    email: str = Field(min_length=1, max_length=254, description="Adresse e-mail (ou identifiant) Keycloak")
+    password: str = Field(min_length=1, max_length=512)
 
 
 class StartRequest(BaseModel):
@@ -121,7 +132,7 @@ def policy_view(policy: Any, analyst: AnalystIdentity) -> dict[str, Any]:
 
 
 def create_app(settings: Settings | None = None, investigator: Investigator | None = None,
-               jwks: JwksCache | None = None) -> FastAPI:
+               jwks: JwksCache | None = None, kc_post: Any = None) -> FastAPI:
     settings = settings or load_settings()
     investigator = investigator or Investigator(settings)
     tokens = TokenStore(settings.data_dir / "tokens.json")
@@ -135,10 +146,22 @@ def create_app(settings: Settings | None = None, investigator: Investigator | No
         )
 
     auth = build_authenticator(settings, investigator.identities, tokens, on_new_session=session_opened, jwks=jwks)
+    password_grant = None
+    if settings.auth_mode in {"keycloak", "mixed"} and settings.keycloak_url:
+        password_grant = KeycloakPasswordGrant(settings.keycloak_token_url, settings.keycloak_logout_url,
+                                               settings.keycloak_client_id, settings.keycloak_verify_tls, post=kc_post)
     queue = AlertQueue(settings.database_url)
-    manager = RunManager(investigator)
+    manager = RunManager(investigator, max_workers=max(2, settings.pipeline_max_parallel))
+    try:
+        provider = build_provider(settings)
+        ticketing_error = None
+    except TicketingError as exc:  # GLPI mal configuré : tickets conservés localement, erreur visible
+        provider, ticketing_error = InternalProvider(), str(exc)
+    tickets = TicketService(settings.database_url, provider)
+    health = HealthChecker(investigator, tickets=tickets, ticketing_error=ticketing_error)
+    pipeline = IncidentEngine(settings=settings, investigator=investigator, queue=queue, manager=manager, tickets=tickets)
+    manager.on_finish = pipeline.on_run_finished
     views = Views(investigator, manager, queue)
-    health = HealthChecker(investigator)
     evals = EvaluationService(investigator)
     evals.recover()
     if settings.backend == "simulation" and not queue.list(limit=1):
@@ -148,7 +171,9 @@ def create_app(settings: Settings | None = None, investigator: Investigator | No
     async def lifespan(_app: FastAPI):
         if settings.kb_enabled and settings.kb_auto_index and investigator.kb is not None:
             investigator.kb.ensure_index(background=True)  # index Qdrant construit en tâche de fond s'il manque
+        pipeline.start()  # chaîne automatique : regroupement, investigation, ticket (et lecture de Wazuh en live)
         yield
+        pipeline.stop()
         manager.shutdown()
 
     app = FastAPI(title="SOC Investigator — agent IA d'investigation d'incidents", version="2.0",
@@ -159,12 +184,44 @@ def create_app(settings: Settings | None = None, investigator: Investigator | No
         app.add_middleware(CORSMiddleware, allow_origins=origins, allow_methods=["GET", "POST"],
                            allow_headers=["Authorization", "Content-Type"])
     app.state.manager, app.state.investigator, app.state.alerts, app.state.evaluations = manager, investigator, queue, evals
+    app.state.pipeline, app.state.tickets, app.state.ticketing_error = pipeline, tickets, ticketing_error
     api = APIRouter(prefix="/api")
 
     # ------------------------------------------------------------ sécurité
-    def current_analyst(authorization: str | None = Header(default=None)) -> AnalystIdentity:
+    def set_session(response: Response, tok: dict[str, Any]) -> None:
+        common = {"httponly": True, "samesite": "strict", "secure": settings.cookie_secure, "path": "/api"}
+        response.set_cookie(COOKIE_AT, tok["access_token"], max_age=max(30, int(tok.get("expires_in") or 300)), **common)
+        if tok.get("refresh_token"):
+            rt_age = int(tok.get("refresh_expires_in") or 0) or 36000
+            response.set_cookie(COOKIE_RT, tok["refresh_token"], max_age=rt_age, **common)
+
+    def clear_session(response: Response) -> None:
+        for name in (COOKIE_AT, COOKIE_RT):
+            response.delete_cookie(name, path="/api", httponly=True, samesite="strict", secure=settings.cookie_secure)
+
+    def current_analyst(request: Request, response: Response,
+                        authorization: str | None = Header(default=None)) -> AnalystIdentity:
         token = authorization.split(" ", 1)[1].strip() if authorization and authorization.lower().startswith("bearer ") else None
+        via_cookie = token is None and (COOKIE_AT in request.cookies or COOKIE_RT in request.cookies)
         try:
+            if via_cookie:
+                if request.method not in SAFE_METHODS and request.headers.get(CSRF_HEADER) != "1":
+                    raise AuthError(403, "requête refusée : en-tête X-SOC-Client manquant (protection CSRF)")
+                token = request.cookies.get(COOKIE_AT)
+                identity = None
+                if token:
+                    try:
+                        identity = auth.authenticate(token)
+                    except AuthError as exc:
+                        if exc.status != 401 or not request.cookies.get(COOKIE_RT):
+                            raise
+                if identity is None:  # jeton d'accès expiré : rafraîchissement transparent
+                    if password_grant is None or not request.cookies.get(COOKIE_RT):
+                        raise AuthError(401, "session expirée : reconnectez-vous")
+                    tok = password_grant.refresh(request.cookies[COOKIE_RT])
+                    identity = auth.authenticate(tok["access_token"])
+                    set_session(response, tok)
+                return identity
             return auth.authenticate(token)
         except AuthError as exc:
             headers = {"WWW-Authenticate": "Bearer"} if exc.status == 401 else None
@@ -238,17 +295,51 @@ def create_app(settings: Settings | None = None, investigator: Investigator | No
     # ----------------------------------------------------------- général
     @api.get("/health")
     def get_health() -> dict[str, Any]:
-        return {"status": "ok", "backend": settings.backend, "llm": settings.llm_provider, "auth": settings.auth_mode,
-                "llm_model": {"groq": settings.groq_model, "ollama": settings.ollama_model}.get(settings.llm_provider,
+        return {"status": "ok", "backend": settings.backend, "llm": settings.effective_llm, "llm_configured": settings.llm_provider,
+                "auth": settings.auth_mode,
+                "llm_model": {"groq": settings.groq_model, "ollama": settings.ollama_model}.get(settings.effective_llm,
                                                                                                "rules-baseline"),
                 "policy_version": investigator.policy.version, "attack_kb": investigator.rag.kb_version,
-                "knowledge_base": (investigator.kb.state.get("status") if investigator.kb is not None else "disabled"),
+                "knowledge_base": (investigator.kb.state.get("status") if investigator.kb is not None
+                                   else ("unavailable" if getattr(investigator, "kb_error", None) else "disabled")),
                 "database": investigator.store.engine.dialect.name, "frontend": (STATIC_DIR / "index.html").exists()}
 
     @api.get("/auth/config")
     def auth_config() -> dict[str, Any]:
         """Mode de connexion de l'interface (public : aucun secret, client Keycloak public + PKCE)."""
         return auth.public_config(settings)
+
+    @api.post("/auth/login")
+    def login(body: LoginBody, response: Response) -> dict[str, Any]:
+        """Connexion par e-mail et mot de passe, vérifiés par Keycloak ; la session est portée par des cookies HttpOnly."""
+        if password_grant is None:
+            raise HTTPException(status.HTTP_400_BAD_REQUEST, "connexion Keycloak non configurée (AUTH_MODE, KEYCLOAK_URL)")
+        email = body.email.strip()
+        try:
+            tok = password_grant.login(email, body.password)
+            identity = auth.authenticate(tok["access_token"])
+        except AuthError as exc:
+            investigator.audit.append(investigation_id=None, actor="anonymous", event_type="login_failed",
+                                      decision="refused", reason=str(exc)[:300], details={"login": email[:254]})
+            raise HTTPException(exc.status, str(exc)) from exc
+        set_session(response, tok)
+        return me(identity)
+
+    @api.post("/auth/logout")
+    def logout(request: Request, response: Response) -> dict[str, Any]:
+        rt = request.cookies.get(COOKIE_RT)
+        if rt and password_grant is not None:
+            password_grant.logout(rt)  # fin de la session Keycloak (SSO)
+        if COOKIE_AT in request.cookies or rt:
+            actor = "system"
+            try:
+                actor = auth.authenticate(request.cookies.get(COOKIE_AT)).actor
+            except AuthError:
+                pass
+            investigator.audit.append(investigation_id=None, actor=actor, event_type="session_end",
+                                      decision="logout", reason="déconnexion depuis l'interface")
+        clear_session(response)
+        return {"ok": True}
 
     @api.get("/health/connectors")
     def connectors(force: bool = False, _: AnalystIdentity = Depends(current_analyst)) -> list[dict[str, Any]]:
@@ -301,8 +392,11 @@ def create_app(settings: Settings | None = None, investigator: Investigator | No
     def create_alert(body: AlertBody, analyst: AnalystIdentity = Depends(current_analyst)) -> dict[str, Any]:
         require_actor(analyst)
         try:
-            row, created = queue.add(body.alert, source="manual" if body.alert.get("manual") else "json",
-                                     created_by=analyst.analyst_id)
+            if body.alert.get("manual"):
+                row, created = queue.add(body.alert, source="manual", created_by=analyst.analyst_id)
+            else:  # alerte Wazuh collée : même chaîne automatique que le webhook
+                res = pipeline.ingest(body.alert, source="json", created_by=analyst.analyst_id)
+                row, created = queue.get(res["alert_id"]), res["created"]
         except AlertFormatError as exc:
             raise HTTPException(422, str(exc)) from exc
         investigator.audit.append(investigation_id=None, actor=analyst.actor, event_type="alert_received",
@@ -315,7 +409,8 @@ def create_app(settings: Settings | None = None, investigator: Investigator | No
         require_actor(analyst)
         try:
             res = queue.sync(investigator.siem(), level_min=body.level_min, hours=body.hours, limit=body.limit,
-                             analyst_id=analyst.analyst_id)
+                             analyst_id=analyst.analyst_id,
+                             ingest=pipeline.ingest if settings.pipeline_enabled else None)
         except Exception as exc:  # SIEM injoignable : erreur explicite
             raise HTTPException(status.HTTP_502_BAD_GATEWAY, f"SIEM injoignable : {exc}") from exc
         investigator.audit.append(investigation_id=None, actor=analyst.actor, event_type="alerts_sync",
@@ -339,13 +434,12 @@ def create_app(settings: Settings | None = None, investigator: Investigator | No
                 settings.webhook_token, x_webhook_token):
             raise HTTPException(status.HTTP_401_UNAUTHORIZED, "jeton d'intégration invalide")
         try:
-            row, _ = queue.add(alert, source="wazuh_webhook", created_by="wazuh")
+            res = pipeline.ingest(alert, source="wazuh_webhook", created_by="wazuh")
         except AlertFormatError as exc:
             raise HTTPException(422, str(exc)) from exc
-        if os.environ.get("WEBHOOK_AUTO_INVESTIGATE", "true").lower() in {"0", "false", "non", "no"}:
-            return {"alert_id": row["id"], "investigation_id": None}
-        analyst = investigator.identities.get(settings.webhook_analyst)
-        return launch(analyst, StartRequest(alert_id=row["id"]))
+        # L'alerte est rattachée à un incident ; l'investigation est lancée automatiquement à la fin de la
+        # période de regroupement (PIPELINE_QUIET_S), puis le ticket est ouvert.
+        return {"alert_id": res["alert_id"], "incident_id": res["incident_id"], "created": res["created"]}
 
     # ------------------------------------------------------- investigations
     @api.post("/investigations", status_code=status.HTTP_202_ACCEPTED)
@@ -546,6 +640,8 @@ def create_app(settings: Settings | None = None, investigator: Investigator | No
 
     register_kb_routes(api, investigator=investigator, queue=queue, current_analyst=current_analyst,
                        require_actor=require_actor)
+    register_soc_routes(api, settings=settings, investigator=investigator, pipeline=pipeline, tickets=tickets,
+                        manager=manager, current_analyst=current_analyst, require_actor=require_actor)
     app.include_router(api)
 
     # ------------------------------------------------- interface de l'analyste

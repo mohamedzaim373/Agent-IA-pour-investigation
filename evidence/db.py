@@ -15,6 +15,9 @@ Tables :
   kev_catalog     catalogue CISA KEV (recherches exactes par CVE, pas d'embeddings)
   cve_records     fiches CVE de la NVD (instantané des CVE KEV + cache des requêtes à l'API)
   correlations    corrélations d'alertes calculées (séquences, vérifications, conclusion)
+  incidents       incidents ouverts automatiquement (alertes corrélées), suivis jusqu'au ticket
+  incident_alerts rattachement des alertes aux incidents
+  tickets         tickets SOC (copie locale ; GLPI quand il est configuré)
 """
 
 from __future__ import annotations
@@ -214,6 +217,63 @@ correlations = Table(
     Column("verified", Integer, nullable=False, default=0),
     Column("alerts", Integer, nullable=False, default=0),
     Column("result_json", Text, nullable=False),
+)
+
+
+incidents = Table(
+    "incidents",
+    metadata,
+    Column("id", String(32), primary_key=True),
+    Column("created_at", String(40), nullable=False),
+    Column("updated_at", String(40), nullable=False),
+    # collecting | investigating | investigated | error | closed
+    Column("status", String(16), nullable=False),
+    Column("title", Text, nullable=False),
+    Column("batch", String(64)),             # rejeu d'un scénario (démo) ; None pour Wazuh
+    Column("max_level", Integer, nullable=False, default=0),
+    Column("alert_count", Integer, nullable=False, default=0),
+    Column("first_seen", String(40)),
+    Column("last_seen", String(40)),
+    Column("entities_json", Text, nullable=False, default="{}"),   # hosts, ips, users
+    Column("rules_json", Text, nullable=False, default="[]"),
+    Column("mitre_json", Text, nullable=False, default="[]"),
+    Column("investigation_id", String(64)),
+    Column("history_json", Text, nullable=False, default="[]"),    # investigations successives
+    Column("verdict", String(32)),
+    Column("severity", String(16)),
+    Column("confidence", Float),
+    Column("risk_score", Integer),
+    Column("summary", Text),
+    Column("pattern", String(64)),
+    Column("pending_update", Integer, nullable=False, default=0),  # nouvelles alertes après investigation
+    Column("closed_by", String(64)),
+)
+
+incident_alerts = Table(
+    "incident_alerts",
+    metadata,
+    Column("incident_id", String(32), nullable=False, index=True),
+    Column("alert_id", String(128), nullable=False, unique=True),
+    Column("added_at", String(40), nullable=False),
+)
+
+tickets = Table(
+    "tickets",
+    metadata,
+    Column("id", String(32), primary_key=True),
+    Column("incident_id", String(32), nullable=False, unique=True),
+    Column("provider", String(16), nullable=False),          # internal | glpi
+    Column("external_id", String(64)),
+    Column("url", Text),
+    Column("title", Text, nullable=False),
+    Column("priority", Integer, nullable=False, default=3),   # 1 (très basse) .. 5 (très haute), 6 (majeure)
+    Column("status", String(24), nullable=False),             # new | assigned | planned | waiting | solved | closed
+    Column("sync_state", String(16), nullable=False),         # synced | pending | error | local
+    Column("sync_error", Text),
+    Column("content", Text, nullable=False),
+    Column("followups_json", Text, nullable=False, default="[]"),
+    Column("created_at", String(40), nullable=False),
+    Column("updated_at", String(40), nullable=False),
 )
 
 

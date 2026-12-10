@@ -81,7 +81,8 @@ def bearer(t):
 
 def test_public_auth_config(kc):
     cfg = kc.get("/api/auth/config").json()
-    assert cfg == {"mode": "keycloak", "keycloak": {"url": "http://keycloak.test", "realm": "soc", "client_id": CLIENT}}
+    assert cfg == {"mode": "keycloak", "login": "password",
+                   "keycloak": {"url": "http://keycloak.test", "realm": "soc", "client_id": CLIENT}}
 
 
 def test_valid_token_maps_roles_to_soc_rights(kc, investigator):
@@ -200,3 +201,104 @@ def test_auditor_from_keycloak_is_read_only(kc):
     auditor = bearer(token(("auditor",), username="audit", sid="s-3"))
     assert kc.post("/api/investigations", json={"scenario_id": "S4"}, headers=auditor).status_code == 403
     assert kc.get("/api/audit/verify", headers=auditor).json()["ok"]
+
+
+# ------------------------------------------------- connexion par e-mail et mot de passe (cookies HttpOnly)
+class FakeKeycloak:
+    """Point de terminaison « token » de Keycloak : flux password et refresh_token."""
+
+    def __init__(self, users):
+        self.users = users           # e-mail -> (mot de passe, rôles, identifiant)
+        self.calls = []
+        self.refresh = {}
+
+    def __call__(self, url, data):
+        self.calls.append((url, dict(data, password="***") if "password" in data else dict(data)))
+        if url.endswith("/logout"):
+            self.refresh.pop(data.get("refresh_token"), None)
+            return 204, {}
+        if data["grant_type"] == "password":
+            user = self.users.get(data["username"])
+            if user is None or user[0] != data["password"]:
+                return 401, {"error": "invalid_grant", "error_description": "Invalid user credentials"}
+            roles, username, exp = user[1], user[2], user[3] if len(user) > 3 else 300
+        elif data["grant_type"] == "refresh_token":
+            if data["refresh_token"] not in self.refresh:
+                return 400, {"error": "invalid_grant", "error_description": "Session not active"}
+            roles, username, exp = self.refresh[data["refresh_token"]]
+        else:
+            return 400, {"error": "unsupported_grant_type"}
+        rt = f"rt-{len(self.calls)}"
+        self.refresh[rt] = (roles, username, exp)
+        return 200, {"access_token": token(roles, username=username, exp=exp, sid=f"s-{username}"), "expires_in": exp,
+                     "refresh_token": rt, "refresh_expires_in": 1800, "token_type": "Bearer"}
+
+
+@pytest.fixture()
+def kc_login(kc_settings, investigator, fetcher):
+    fake = FakeKeycloak({"jdupont@lab.local": ("Motdepasse-Demo-2026", ["analyst"], "jdupont"),
+                         "aaudit@lab.local": ("Motdepasse-Demo-2026", ["auditor"], "aaudit"),
+                         "court@lab.local": ("Motdepasse-Demo-2026", ["analyst"], "court", -60)})
+    app = create_app(kc_settings, investigator, jwks=JwksCache("http://keycloak.test/certs", fetch=fetcher), kc_post=fake)
+    with TestClient(app) as c:
+        yield c, fake
+
+
+def test_login_with_email_and_password_sets_httponly_cookies(kc_login, investigator):
+    c, fake = kc_login
+    r = c.post("/api/auth/login", json={"email": "jdupont@lab.local", "password": "Motdepasse-Demo-2026"})
+    assert r.status_code == 200, r.text
+    assert r.json()["analyst_id"] == "jdupont" and r.json()["role"] == "analyst"
+    cookies = r.headers.get_list("set-cookie")
+    assert any(h.startswith("soc_at=") and "HttpOnly" in h and "SameSite=strict" in h and "Path=/api" in h for h in cookies)
+    assert any(h.startswith("soc_rt=") and "HttpOnly" in h for h in cookies)
+    assert "access_token" not in r.text  # aucun jeton exposé au JavaScript
+    assert fake.calls[0][1]["username"] == "jdupont@lab.local" and fake.calls[0][1]["grant_type"] == "password"
+    assert c.get("/api/me").json()["analyst_id"] == "jdupont"  # session portée par le cookie
+    assert any(e.event_type == "session_start" and e.actor == "analyst:jdupont" for e in investigator.audit.entries())
+
+
+def test_wrong_password_is_refused_and_audited(kc_login, investigator):
+    c, _ = kc_login
+    r = c.post("/api/auth/login", json={"email": "jdupont@lab.local", "password": "faux"})
+    assert r.status_code == 401 and "incorrect" in r.json()["detail"]
+    assert "soc_at" not in r.headers.get("set-cookie", "")
+    failed = [e for e in investigator.audit.entries() if e.event_type == "login_failed"]
+    assert failed and failed[-1].details["login"] == "jdupont@lab.local" and "faux" not in str(failed[-1].details)
+    assert c.get("/api/me").status_code == 401
+
+
+def test_cookie_session_requires_csrf_header_on_writes(kc_login):
+    c, _ = kc_login
+    c.post("/api/auth/login", json={"email": "jdupont@lab.local", "password": "Motdepasse-Demo-2026"})
+    r = c.post("/api/alerts", json={"alert": {"manual": True, "host": "WS-01", "timestamp": "2026-12-01T10:00:00Z",
+                                              "title": "test"}})
+    assert r.status_code == 403 and "CSRF" in r.json()["detail"]
+    r = c.post("/api/alerts", headers={"X-SOC-Client": "1"},
+               json={"alert": {"manual": True, "host": "WS-01", "timestamp": "2026-12-01T10:00:00Z", "title": "test"}})
+    assert r.status_code == 201, r.text
+
+
+def test_expired_access_token_is_refreshed_transparently(kc_login):
+    c, fake = kc_login
+    assert c.post("/api/auth/login", json={"email": "court@lab.local", "password": "Motdepasse-Demo-2026"}).status_code == 401
+    # Jeton d'accès expiré dans le cookie, jeton de rafraîchissement valide : nouvelle paire posée sans reconnexion
+    status_, body = fake("http://kc/token", {"grant_type": "password", "username": "jdupont@lab.local",
+                                             "password": "Motdepasse-Demo-2026"})
+    c.cookies.set("soc_at", token(["analyst"], username="jdupont", exp=-120), path="/api")
+    c.cookies.set("soc_rt", body["refresh_token"], path="/api")
+    r = c.get("/api/me")
+    assert r.status_code == 200 and r.json()["analyst_id"] == "jdupont"
+    assert any(h.startswith("soc_at=") for h in r.headers.get_list("set-cookie"))
+    assert fake.calls[-1][1]["grant_type"] == "refresh_token"
+
+
+def test_logout_ends_keycloak_session_and_clears_cookies(kc_login, investigator):
+    c, fake = kc_login
+    c.post("/api/auth/login", json={"email": "aaudit@lab.local", "password": "Motdepasse-Demo-2026"})
+    assert c.get("/api/me").json()["role"] == "auditor"
+    r = c.post("/api/auth/logout")
+    assert r.status_code == 200 and any(url.endswith("/logout") for url, _ in fake.calls)
+    assert all("Max-Age=0" in h or "expires=" in h.lower() for h in r.headers.get_list("set-cookie"))
+    assert c.get("/api/me").status_code == 401
+    assert any(e.event_type == "session_end" and e.actor == "analyst:aaudit" for e in investigator.audit.entries())

@@ -59,11 +59,14 @@ Ajouter le canal Sysmon et le journal Sécurité dans la configuration de l'agen
 ### 3. Hôte Docker (192.168.56.40)
 
 ```bash
-cp .env.example .env            # BACKEND=live, WAZUH_*, MISP_*, clés TI, WEBHOOK_TOKEN, mots de passe
-docker compose --profile misp up -d --build
+cp .env.example .env            # BACKEND=live, WAZUH_*, GROQ_API_KEY, WEBHOOK_TOKEN, TICKETING/GLPI_*, mots de passe
+docker compose --profile misp --profile glpi up -d --build
 python -m scripts.seed_misp     # IOC des scénarios dans MISP
-docker compose exec app python -m scripts.create_token jdupont
 ```
+
+Connexion sur http://192.168.56.40:8000 avec `jdupont@lab.local` et `SOC_DEMO_PASSWORD`. Chaque alerte Wazuh
+reçue par l'intégration (ou relevée dans l'indexeur toutes les `PIPELINE_POLL_S` secondes) entre dans la
+chaîne automatique : incident corrélé → investigation IA → ticket GLPI ([chaine_automatique.md](chaine_automatique.md)).
 
 ### 4. Vérification du jalon J1
 

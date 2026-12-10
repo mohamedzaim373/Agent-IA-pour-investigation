@@ -22,7 +22,8 @@ CACHE_S = 15
 
 
 class HealthChecker:
-    def __init__(self, investigator: Any):
+    def __init__(self, investigator: Any, tickets: Any = None, ticketing_error: str | None = None):
+        self.tickets, self.ticketing_error = tickets, ticketing_error
         self.inv = investigator
         self._cache: tuple[float, list[dict[str, Any]]] | None = None
         self._lock = threading.Lock()
@@ -63,6 +64,9 @@ class HealthChecker:
                         lambda: self._ti_key(s.abusech_auth_key, sim)),
             self._probe(f"LLM ({s.llm_provider})", "Raisonnement de l'agent (planification, rapport)", self._llm),
         ]
+        if self.tickets is not None:
+            results.append(self._probe("Ticketing", "Tickets SOC ouverts pour chaque incident (GLPI ou interne)",
+                                       self._ticketing))
         if s.auth_mode in {"keycloak", "mixed"}:
             results.append(self._probe("Keycloak", f"Authentification des analystes (realm {s.keycloak_realm}, OpenID Connect)",
                                        self._keycloak))
@@ -134,6 +138,14 @@ class HealthChecker:
             return f"!émetteur {issuer} différent de l'attendu {s.keycloak_issuer} (vérifier KEYCLOAK_URL)"
         return f"realm {s.keycloak_realm} joignable, émetteur {issuer}"
 
+    def _ticketing(self) -> str:
+        if self.ticketing_error:
+            return f"xGLPI mal configuré, tickets gérés dans l'application : {self.ticketing_error}"
+        info = self.tickets.provider.ping()
+        if info.get("provider") == "glpi":
+            return f"GLPI {info.get('url')} (compte {info.get('user') or '?'}, entité {info.get('entity') or '?'})"
+        return "tickets gérés dans l'application (TICKETING=internal)"
+
     def _llm(self) -> str:
         s = self.inv.settings
         if s.llm_provider == "offline":
@@ -145,7 +157,7 @@ class HealthChecker:
             return f"{s.ollama_model} disponible" if s.ollama_model in names else f"!modèle {s.ollama_model} absent ({len(names)} modèles)"
         if s.llm_provider == "groq":
             if not s.groq_api_key:
-                return "xclé GROQ_API_KEY absente"
+                return "!clé GROQ_API_KEY absente : raisonnement à base de règles (hors ligne)"
             resp = requests.get(s.groq_base_url.rstrip("/") + "/models", timeout=5,
                                 headers={"Authorization": f"Bearer {s.groq_api_key}"})
             if resp.status_code in (401, 403):

@@ -3,10 +3,17 @@
 Prototype réalisé dans le cadre du projet de 5ᵉ année « Cybersécurité et Intelligence
 Artificielle » (ENSA Béni Mellal), conformément au cahier des charges v2.0.
 
-> Une alerte arrive du SIEM ; l'agent IA **planifie** l'enquête, **interroge** les journaux,
-> la Threat Intelligence, la base d'IOC et MITRE ATT&CK, puis **construit une chronologie**
-> dont chaque fait cite sa preuve. Toutes ses actions passent par une **passerelle** qui
-> contrôle les permissions et **journalise** chaque décision.
+> Wazuh envoie ses alertes en direct ; la plateforme les **corrèle en incidents** (même hôte, IP ou
+> compte), l'agent IA (Groq + RAG) **enquête automatiquement** sur chaque incident (journaux, Threat
+> Intelligence, MITRE ATT&CK, procédures) puis **ouvre le ticket SOC dans GLPI** avec verdict, preuves et
+> recommandations. L'analyste se connecte par **e-mail et mot de passe (Keycloak)**, valide et décide :
+> aucune action de réponse n'est exécutée par l'IA. Toutes les actions de l'agent passent par une
+> **passerelle** qui contrôle les permissions et **journalise** chaque décision.
+
+```
+Wazuh ──► alertes ──► incident corrélé ──► investigation IA ──► ticket GLPI ──► analyste (validation)
+          (webhook)   (fenêtre 30 min)      (Groq + RAG)          (toujours)      (tableau de bord)
+```
 
 ## Principes
 
@@ -16,6 +23,7 @@ Artificielle » (ENSA Béni Mellal), conformément au cahier des charges v2.0.
 | **Permissions contrôlées** | La passerelle (`gateway/`) valide chaque appel (schéma strict), applique la politique déclarative `config/policy.yaml` (classe de risque, budgets, liste blanche, observables internes), sollicite l'analyste si nécessaire. **Le LLM ne décide jamais.** |
 | **Traçabilité intégrale** | Journal d'audit en ajout seul, chaîné par SHA-256 et protégé par des déclencheurs SQL. Chaque preuve (EV-xxx) est rattachée à l'entrée d'audit de l'appel qui l'a produite, et chaque affirmation du rapport à ses preuves. |
 | **Connaissances séparées des faits** | Base de connaissances (RAG hybride Qdrant : règles et décodeurs Wazuh, MITRE ATT&CK, Sigma, Elastic, Splunk, NIST SP 800-61r3, procédures) distincte des données du SIEM (Wazuh Indexer) et de la TI structurée (KEV, NVD, abuse.ch, VirusTotal, AbuseIPDB). Voir [docs/rag.md](docs/rag.md). |
+| **Chaîne automatique** | Alerte → incident corrélé → investigation → ticket, sans clic ; réinvestigation et suivi du ticket quand l'incident évolue. Voir [docs/chaine_automatique.md](docs/chaine_automatique.md). |
 | **Corrélation vérifiée** | L'agent de corrélation relie les alertes d'un même hôte, d'une même IP ou d'un même compte (force brute → connexion → exécution) et vérifie chaque étape sur les événements bruts avant de conclure. |
 
 ## Architecture
@@ -48,6 +56,7 @@ gouvernance : [docs/gouvernance.md](docs/gouvernance.md) ·
 modèle de preuves : [docs/modele_preuves.md](docs/modele_preuves.md) ·
 laboratoire : [docs/laboratoire.md](docs/laboratoire.md) ·
 base de connaissances (RAG) : [docs/rag.md](docs/rag.md) ·
+chaîne automatique et GLPI : [docs/chaine_automatique.md](docs/chaine_automatique.md) ·
 évaluation : [docs/evaluation.md](docs/evaluation.md) ·
 écarts avec le cahier des charges : [docs/ecarts.md](docs/ecarts.md)
 
@@ -59,11 +68,14 @@ sur le même port (`/` pour l'interface, `/api` pour l'API, `/api/docs` pour sa 
 ```bash
 python3 -m venv .venv && . .venv/bin/activate
 pip install -r requirements.txt
-cp .env.example .env                       # LLM_PROVIDER=offline et BACKEND=simulation par défaut : aucune clé requise
-
-python -m scripts.create_token jdupont     # jeton d'accès de l'analyste (affiché une fois)
-uvicorn app.api:app --port 8000            # → http://localhost:8000 (coller le jeton à la connexion)
+cp .env.example .env                       # BACKEND=simulation par défaut ; GROQ_API_KEY=<clé gratuite console.groq.com>
+docker compose up -d keycloak              # Keycloak sur :8081, realm « soc » importé
+uvicorn app.api:app --port 8000            # → http://localhost:8000
 ```
+
+Connexion : **jdupont@lab.local** et le mot de passe `SOC_DEMO_PASSWORD` de `.env` (comptes de démonstration :
+`jdupont` analyste, `mmanager` responsable SOC, `aaudit` auditeur, `jjunior` junior, tous `@lab.local`).
+Dans le centre d'opérations, **Rejouer** envoie une attaque du laboratoire dans la chaîne automatique.
 
 L'interface déjà construite est fournie dans `app/static/`. Après une modification du frontend :
 
@@ -78,6 +90,7 @@ Tests et outils en ligne de commande :
 pytest                                     # tests Python (agent, passerelle, API, audit…)
 cd frontend && npm test                    # tests du frontend (vérification locale de la chaîne d'audit)
 scripts/run_e2e.sh                         # parcours complet de l'analyste dans un vrai navigateur (Playwright)
+KC_PASSWORD=… node frontend/e2e/connexion-keycloak.cjs   # connexion e-mail + mot de passe et chaîne automatique
 python -m agent.runner --scenario S1 --approve auto   # une investigation en ligne de commande
 python -m evaluation.run_eval              # évaluation sur les 5 scénarios
 python -m gateway.audit verify             # intégrité du journal d'audit
@@ -86,31 +99,32 @@ python -m gateway.audit verify             # intégrité du journal d'audit
 Avec Docker (ENF-08) : l'image construit l'interface (Node) puis la sert avec l'API (Python).
 
 ```bash
-docker compose up -d --build                         # application unifiée sur :8000
+docker compose up -d --build                         # application (:8000) + Keycloak (:8081)
+docker compose --profile glpi up -d                  # + GLPI (:8082) pour les tickets SOC
 docker compose --profile postgres --profile ollama up -d   # + PostgreSQL et LLM local
 docker compose --profile misp up -d                  # + MISP
-docker compose exec app python -m scripts.create_token jdupont
 ```
 
-### Authentification (Keycloak)
+`KEYCLOAK_ADMIN_PASSWORD` et `SOC_DEMO_PASSWORD` doivent être définis dans `.env` (12 caractères minimum).
 
-`AUTH_MODE=token` (défaut) : jetons délivrés par `scripts.create_token`. `AUTH_MODE=keycloak` : connexion des
-analystes par Keycloak (OpenID Connect, PKCE) ; les rôles Keycloak `analyst`, `soc_manager`, `auditor`, `junior`
-donnent les droits définis dans `config/analysts.yaml`. `AUTH_MODE=mixed` accepte les deux.
+### Authentification (Keycloak, e-mail + mot de passe)
 
-```bash
-# .env : AUTH_MODE=keycloak, KEYCLOAK_URL=http://localhost:8081, KEYCLOAK_INTERNAL_URL=http://keycloak:8080,
-#        KEYCLOAK_ADMIN_PASSWORD=…, SOC_DEMO_PASSWORD=… (12 caractères minimum)
-docker compose --profile keycloak up -d --build      # realm « soc » importé : comptes jdupont, mmanager, aaudit, jjunior
-```
+`AUTH_MODE=keycloak` (défaut) : l'analyste saisit son **e-mail et son mot de passe** dans la page de connexion
+de l'application ; le service les vérifie auprès de Keycloak et ouvre une session dans un **cookie HttpOnly**
+(aucun jeton visible par le JavaScript ni stocké dans le navigateur, rafraîchissement transparent, protection
+CSRF). Les rôles Keycloak `analyst`, `soc_manager`, `auditor`, `junior` donnent les droits définis dans
+`config/analysts.yaml`. `AUTH_MODE=token` (jetons `scripts.create_token`) ne sert plus qu'aux tests automatisés.
 
-Détails, contrôles des jetons et mise en exploitation : [docs/authentification.md](docs/authentification.md).
+Détails et mise en exploitation : [docs/authentification.md](docs/authentification.md).
 
 ### L'interface de l'analyste
 
 | Écran | Ce qu'il permet (toutes les données viennent du service) |
 |---|---|
-| Tableau de bord | Statistiques réelles (alertes à traiter, enquêtes, validations, actions bloquées, injections), investigations récentes, état des connecteurs |
+| Centre d'opérations | Chaîne en direct (alertes → incidents → investigations → tickets), niveau de menace, incidents actifs, techniques ATT&CK observées, fil d'événements, rejeu d'une attaque (simulation) ou relève de Wazuh (live) |
+| Incidents | Tableau par étape (regroupement, investigation, investigués, clos) ; page incident : histoire de l'attaque (frise par hôte), analyse de l'IA, alertes corrélées, ticket, recommandations à valider, relance, clôture |
+| Tickets SOC | Tickets GLPI ou internes : priorité, statut, synchronisation, suivis et notes |
+| Indicateurs | Statistiques réelles (alertes à traiter, enquêtes, validations, actions bloquées, injections), état des connecteurs |
 | Alertes | File des alertes Wazuh (webhook, synchronisation avec l'indexeur, alerte collée, saisie manuelle), lancement avec choix du niveau d'autonomie, classement sans suite motivé |
 | Investigation | Suivi en direct (plan, appels d'outils, hypothèses, validations), arrêt manuel, consignes à l'agent, observables enrichis, chronologie (provisoire puis argumentée), matrice ATT&CK, rapport, traçabilité |
 | Approbations | Demandes en attente (approuver / refuser avec motif) et historique complet des décisions |
@@ -127,9 +141,9 @@ Détail des écrans et des routes : [docs/interface.md](docs/interface.md).
 
 | `LLM_PROVIDER` | Usage | Confidentialité |
 |---|---|---|
-| `offline` (défaut) | Modèle de référence à règles : tests, évaluation de référence, démonstration sans clé | Local |
+| `groq` (défaut) | API Groq (`GROQ_API_KEY` gratuite, `GROQ_MODEL`) ; sans clé, repli automatique sur le modèle à règles | Comptes, hôtes, e-mails et IP internes pseudonymisés avant envoi (GP-08) |
+| `offline` | Modèle de référence à règles : tests, évaluation de référence, démonstration sans clé | Local |
 | `ollama` | LLM local (`OLLAMA_MODEL`, par ex. `qwen2.5:7b-instruct`) | Aucune donnée ne sort du laboratoire |
-| `groq` | API (`GROQ_API_KEY`, `GROQ_MODEL`) | Comptes, hôtes, e-mails et IP internes pseudonymisés avant envoi (GP-08) |
 
 ### Base de connaissances
 

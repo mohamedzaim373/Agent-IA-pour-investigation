@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import logging
 import queue
 import sys
 import uuid
@@ -32,6 +33,8 @@ from gateway.policy import BudgetUsage, IdentityDirectory, Policy
 from gateway.privacy import Pseudonymizer
 from gateway.run_metadata import collect_run_metadata
 from rag.retriever import AttackRAG, get_rag
+
+log = logging.getLogger(__name__)
 
 
 @dataclass
@@ -81,10 +84,14 @@ class Investigator:
     @property
     def kb(self):
         """Base de connaissances (Qdrant hybride), partagée par le processus."""
-        if self._kb is None and self.settings.kb_enabled:
+        if self._kb is None and self.settings.kb_enabled and not getattr(self, "kb_error", None):
             from rag.kb.engine import get_knowledge_base
 
-            self._kb = get_knowledge_base(self.settings)
+            try:
+                self._kb = get_knowledge_base(self.settings)
+            except RuntimeError as exc:  # ex. index Qdrant embarqué déjà ouvert par un autre processus
+                self.kb_error = str(exc)
+                log.warning("base de connaissances indisponible, RAG de secours utilisé : %s", exc)
         return self._kb
 
     @property
@@ -210,6 +217,9 @@ class Investigator:
         metadata_extra: dict[str, Any] | None = None,
     ) -> InvestigationOutcome:
         alert_item = normalize_alert(alert)
+        if metadata_extra and metadata_extra.get("incident"):
+            # Investigation d'un incident : l'agent voit toutes les alertes corrélées, pas seulement la plus grave.
+            alert_item["incident"] = metadata_extra["incident"]
         analyst = self.identities.get(analyst_id)
         level, notes = self.policy.effective_level(autonomy_level, analyst)
         inv_id = investigation_id or new_investigation_id()

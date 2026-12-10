@@ -1,10 +1,10 @@
 # Services de l'agent sur l'hôte Docker du laboratoire (192.168.56.40) — chapitre 11.
 #
-#   docker compose up -d --build                      # application unifiée : interface + API sur :8000
+#   docker compose up -d --build                      # application (:8000) + Keycloak (:8081, connexion e-mail/mot de passe)
+#   docker compose --profile glpi up -d               # + GLPI (tickets SOC) sur :8082
 #   docker compose --profile postgres up -d           # + PostgreSQL pour les preuves et l'audit
 #   docker compose --profile ollama up -d             # + LLM local
 #   docker compose --profile misp up -d               # + MISP (base d'IOC)
-#   docker compose --profile keycloak up -d           # + Keycloak (authentification des analystes)
 #   docker compose --profile qdrant up -d             # + Qdrant en mode serveur (KB_QDRANT_URL=http://qdrant:6333)
 #
 # Configuration : copier .env.example en .env et l'adapter. Aucun secret dans ce fichier.
@@ -28,6 +28,13 @@ services:
   app:
     <<: *agent
     command: ["uvicorn", "app.api:app", "--host", "0.0.0.0", "--port", "8000"]
+    environment:
+      # Connexion des analystes par e-mail et mot de passe, vérifiés par Keycloak (valeurs de .env prioritaires).
+      AUTH_MODE: ${AUTH_MODE:-keycloak}
+      KEYCLOAK_URL: ${KEYCLOAK_URL:-http://localhost:8081}
+      KEYCLOAK_INTERNAL_URL: ${KEYCLOAK_INTERNAL_URL:-http://keycloak:8080}
+    depends_on:
+      - keycloak
     ports:
       - "8000:8000"
 
@@ -70,30 +77,62 @@ services:
     networks: [lab]
 
   # ------------------------------------------------------------ Keycloak
-  # Authentification des analystes (OpenID Connect). Le realm « soc » (client public
-  # soc-investigator, rôles analyst / soc_manager / auditor / junior, comptes de
-  # démonstration) est importé au premier démarrage depuis config/keycloak/.
-  # Côté application : AUTH_MODE=keycloak, KEYCLOAK_URL (adresse vue par le navigateur)
-  # et KEYCLOAK_INTERNAL_URL=http://keycloak:8080 (adresse vue par le service).
+  # Authentification des analystes : e-mail + mot de passe vérifiés par Keycloak. Le realm « soc »
+  # (client soc-investigator, rôles analyst / soc_manager / auditor / junior, comptes de démonstration
+  # jdupont@lab.local, mmanager@lab.local, aaudit@lab.local, jjunior@lab.local) est importé au premier
+  # démarrage depuis config/keycloak/. Console d'administration : http://localhost:8081 (admin).
   keycloak:
     image: ${KEYCLOAK_IMAGE:-quay.io/keycloak/keycloak:26.5.0}
-    profiles: [keycloak]
     command: ["start-dev", "--import-realm", "--http-port", "8080"]
     environment:
       KC_BOOTSTRAP_ADMIN_USERNAME: admin
-      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:-}
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:?définir KEYCLOAK_ADMIN_PASSWORD dans .env}
       # Émetteur des jetons fixé à l'adresse publique, quelle que soit l'adresse d'appel.
       KC_HOSTNAME: ${KEYCLOAK_URL:-http://localhost:8081}
       KC_HOSTNAME_BACKCHANNEL_DYNAMIC: "true"
       KC_HEALTH_ENABLED: "true"
       # Valeurs injectées dans config/keycloak/soc-realm.json à l'import.
       SOC_APP_URL: ${SOC_APP_URL:-http://localhost:8000}
-      SOC_DEMO_PASSWORD: ${SOC_DEMO_PASSWORD:-}
+      SOC_DEMO_PASSWORD: ${SOC_DEMO_PASSWORD:?définir SOC_DEMO_PASSWORD dans .env (12 caractères au moins)}
     volumes:
       - ./config/keycloak:/opt/keycloak/data/import:ro
       - keycloak-data:/opt/keycloak/data/h2
     ports:
       - "8081:8080"
+    restart: unless-stopped
+    networks: [lab]
+
+  # ---------------------------------------------------------------- GLPI
+  # Gestion des tickets SOC (facultatif : GLPI peut aussi tourner dans une VM). Après l'assistant
+  # d'installation (http://localhost:8082) : Configuration > Générale > API -> activer l'API REST et la
+  # connexion par jeton, créer un client API (App-Token) ; Mes préférences -> jeton d'API distant (user_token).
+  # Puis dans .env : TICKETING=glpi, GLPI_URL=http://glpi, GLPI_APP_TOKEN, GLPI_USER_TOKEN.
+  glpi-db:
+    image: mariadb:10.11
+    profiles: [glpi]
+    environment:
+      MARIADB_DATABASE: glpi
+      MARIADB_USER: glpi
+      MARIADB_PASSWORD: ${GLPI_DB_PASSWORD:-}
+      MARIADB_RANDOM_ROOT_PASSWORD: "yes"
+    volumes:
+      - glpi-db:/var/lib/mysql
+    restart: unless-stopped
+    networks: [lab]
+
+  glpi:
+    image: ${GLPI_IMAGE:-glpi/glpi:latest}
+    profiles: [glpi]
+    depends_on: [glpi-db]
+    environment:
+      GLPI_DB_HOST: glpi-db
+      GLPI_DB_NAME: glpi
+      GLPI_DB_USER: glpi
+      GLPI_DB_PASSWORD: ${GLPI_DB_PASSWORD:-}
+    volumes:
+      - glpi-files:/var/glpi
+    ports:
+      - "8082:80"
     restart: unless-stopped
     networks: [lab]
 
@@ -168,3 +207,5 @@ volumes:
   misp-db:
   misp-files:
   keycloak-data:
+  glpi-db:
+  glpi-files:

@@ -119,6 +119,11 @@ class AgentState(TypedDict, total=False):
 # ---------------------------------------------------------------------- outils
 def _compact_alert(alert: dict[str, Any]) -> dict[str, Any]:
     keep = {k: alert.get(k) for k in ("timestamp", "host", "event_type", "rule", "summary")}
+    if alert.get("incident"):
+        inc = alert["incident"]
+        keep["incident"] = {k: inc.get(k) for k in ("id", "title", "alert_count", "max_level", "first_seen", "last_seen",
+                                                    "entities", "rules", "mitre", "pattern")}
+        keep["incident"]["alerts"] = (inc.get("alerts") or [])[:25]
     keep["fields"] = {k: v for k, v in (alert.get("fields") or {}).items()
                       if k in {"image", "command_line", "parent_image", "user", "process_guid", "pid",
                                "destination_ip", "destination_port", "target_object", "target_filename"}}

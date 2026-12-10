@@ -196,7 +196,7 @@ export interface HostVulnerability {
   ransomware?: string | null; priority: string; priority_reason: string; description?: string; timestamp?: string | null;
 }
 export interface ConnectorHealth { name: string; role: string; detail: string; status: "ok" | "degrade" | "hors_ligne"; latency_ms: number; last_check: string }
-export interface Health { status: string; backend: string; llm: string; llm_model: string; policy_version: string; attack_kb: string; database: string; auth: "token" | "keycloak" | "mixed" }
+export interface Health { status: string; backend: string; llm: string; llm_configured?: string; llm_model: string; policy_version: string; attack_kb: string; database: string; auth: "token" | "keycloak" | "mixed" }
 export interface Scenario {
   id: string; name: string; technique: string; kind: "attaque" | "faux_positif" | "adversarial";
   expected_verdict: string; obtained_verdict: string; attack_precision: number; attack_recall: number;
@@ -223,3 +223,67 @@ export interface LaunchResult { investigation_id: string; alert_id: string; auto
 export interface LabScenario { id: string; name: string; description: string; kind: string; expected_verdict: string; techniques: string[] }
 export interface LaunchRequest { autonomy_level: AutonomyLevel; alert_id?: string; scenario_id?: string; alert?: Record<string, unknown> }
 export interface SyncResult { fetched: number; added: number; invalid: number }
+
+
+// ---------------------------------------------------------------------------
+// Chaîne automatique : incidents corrélés, tickets SOC, flux temps réel
+// ---------------------------------------------------------------------------
+export type IncidentStatus = "collecting" | "investigating" | "investigated" | "error" | "closed";
+export type TicketStatus = "new" | "assigned" | "planned" | "waiting" | "solved" | "closed";
+export interface TicketRef {
+  id: string; provider: "internal" | "glpi"; external_id: string | null; url: string | null; status: TicketStatus;
+  status_label: string; priority: number; sync_state: "synced" | "pending" | "error" | "local"; sync_error: string | null;
+  title: string; created_at: string; updated_at: string;
+}
+export interface TicketFollowup { at: string; author: string; content: string; synced: boolean }
+export interface Ticket extends TicketRef {
+  incident_id: string; content?: string; followups: TicketFollowup[];
+  incident?: Pick<Incident, "id" | "title" | "status" | "verdict" | "severity" | "risk_score" | "alert_count" | "max_level" | "entities">;
+}
+export interface IncidentHistory { investigation_id: string; started_at: string; finished_at?: string; status?: string; verdict?: string | null; alerts: number; seed_alert: string }
+export interface Incident {
+  id: string; created_at: string; updated_at: string; status: IncidentStatus; status_label: string; title: string;
+  batch: string | null; max_level: number; alert_count: number; first_seen: string | null; last_seen: string | null;
+  entities: { hosts?: string[]; ips?: string[]; users?: string[] }; rules: string[]; mitre: string[];
+  investigation_id: string | null; history: IncidentHistory[]; verdict: string | null; severity: string | null;
+  confidence: number | null; risk_score: number | null; summary: string | null; pattern: string | null;
+  pending_update: number; closed_by: string | null; ticket: TicketRef | null;
+  run: { status: string; steps?: number; tool_calls?: number } | null;
+}
+export interface IncidentAlert {
+  id: string; timestamp: string | null; rule_id: string | null; level: number; description: string; host: string | null;
+  agent_ip: string | null; mitre: string[]; source: string; status: string;
+}
+export interface IncidentDetail extends Incident {
+  alerts: IncidentAlert[];
+  report: {
+    verdict?: string; severity?: string; confidence?: number; summary?: string; recommendations?: string[];
+    investigation_steps?: string[]; limitations?: string[];
+    risk?: { score: number; level: string; factors: string[] } | null;
+    techniques?: { technique_id: string; name: string; tactics: string[]; confidence: number; justification?: string }[];
+    timeline?: { timestamp: string; host?: string | null; description: string; kind: string; confidence: number; techniques: string[] }[];
+    iocs?: { type: string; value: string; verdict: string; sources: string[] }[];
+    impacted_scope?: { hosts: string[]; users: string[] };
+    correlation?: { conclusion?: string; caveat?: string; best_pattern?: string | null; score?: number } | null;
+  } | null;
+  ticket_full: Ticket | null;
+}
+export interface PipelineEvent {
+  seq: number; at: string; type: string; incident_id?: string; alert_id?: string; investigation_id?: string; ticket_id?: string;
+  level?: number; host?: string | null; rule_id?: string | null; description?: string; title?: string; verdict?: string | null;
+  risk?: number | null; alert_count?: number; reopened?: boolean; provider?: string; url?: string | null; sync_state?: string;
+  status?: string; error?: string; scenario?: string; total?: number; sent?: number; source?: string; alerts?: number;
+  external_id?: string | null;
+}
+export interface ReplayInfo { batch: string; scenario: string; total: number; sent: number; status: string; started_at: string; by: string }
+export interface PipelineState {
+  config: {
+    enabled: boolean; min_level: number; window_min: number; quiet_s: number; max_hold_s: number; urgent_level: number;
+    max_parallel: number; autonomy: string; ticketing: "internal" | "glpi"; backend: string; llm: string;
+    poll: { enabled: boolean; last_run: string | null; last_error: string | null; fetched: number; added?: number };
+    replays: ReplayInfo[];
+  };
+  incidents: { total: number; open: number; by_status: Record<string, number>; by_verdict: Record<string, number> };
+  last_seq: number;
+  tickets: { provider: string; total: number };
+}

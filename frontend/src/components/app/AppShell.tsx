@@ -2,11 +2,11 @@ import { useEffect, useState, type ReactNode } from "react";
 import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
 import {
   Bell, ClipboardCheck, FlaskConical, Gauge, LogOut, Moon, ScrollText, Search, Settings, ShieldCheck, Siren, Sun,
-  Library, Waypoints,
+  Library, Waypoints, Radar, Flame, Ticket, BarChart3, UserCog,
 } from "lucide-react";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { ROLE_LABEL } from "@/lib/labels";
-import { useApprovals, useConnectors, useHealth } from "@/lib/queries";
+import { useApprovals, useConnectors, useHealth, usePipeline } from "@/lib/queries";
 import { getSession, setTheme, useSettings } from "@/lib/settings";
 import { accountUrl, logout } from "@/lib/auth";
 import { cn } from "@/lib/utils";
@@ -14,29 +14,49 @@ import { ConnectorDot } from "./badges";
 import { EvidenceProvider } from "./evidence";
 
 const NAV = [
-  { to: "/", label: "Tableau de bord", icon: Gauge },
-  { to: "/alerts", label: "Alertes", icon: Siren },
-  { to: "/investigations", label: "Investigations", icon: Search },
-  { to: "/correlation", label: "Corrélation", icon: Waypoints },
-  { to: "/knowledge", label: "Base de connaissances", icon: Library },
-  { to: "/approvals", label: "Approbations", icon: ClipboardCheck, badge: true },
-  { to: "/audit", label: "Journal d'audit", icon: ScrollText },
-  { to: "/policy", label: "Politique", icon: ShieldCheck },
-  { to: "/evaluation", label: "Évaluation", icon: FlaskConical },
-  { to: "/settings", label: "Paramètres", icon: Settings },
+  {
+    section: "Opérations",
+    items: [
+      { to: "/", label: "Centre d'opérations", icon: Radar },
+      { to: "/incidents", label: "Incidents", icon: Flame, counter: "incidents" },
+      { to: "/tickets", label: "Tickets SOC", icon: Ticket },
+      { to: "/alerts", label: "Alertes Wazuh", icon: Siren },
+      { to: "/investigations", label: "Investigations IA", icon: Search },
+    ],
+  },
+  {
+    section: "Analyse",
+    items: [
+      { to: "/correlation", label: "Corrélation", icon: Waypoints },
+      { to: "/knowledge", label: "Base de connaissances", icon: Library },
+      { to: "/metrics", label: "Indicateurs", icon: BarChart3 },
+    ],
+  },
+  {
+    section: "Gouvernance",
+    items: [
+      { to: "/approvals", label: "Approbations", icon: ClipboardCheck, counter: "approvals" },
+      { to: "/audit", label: "Journal d'audit", icon: ScrollText },
+      { to: "/policy", label: "Politique", icon: ShieldCheck },
+      { to: "/evaluation", label: "Évaluation", icon: FlaskConical },
+      { to: "/settings", label: "Paramètres", icon: Settings },
+    ],
+  },
 ] as const;
 
 function Logo() {
   return (
-    <div className="flex items-center gap-2.5 px-4 py-4">
-      <svg viewBox="0 0 32 32" className="size-7 shrink-0" aria-hidden>
-        <path d="M16 2 4 7v8c0 7.5 5.1 13.4 12 15 6.9-1.6 12-7.5 12-15V7L16 2Z" fill="oklch(0.529 0.129 248.8)" />
-        <circle cx="14.5" cy="14.5" r="5" fill="none" stroke="white" strokeWidth="2.2" />
-        <path d="m18.2 18.2 4.3 4.3" stroke="white" strokeWidth="2.4" strokeLinecap="round" />
-      </svg>
+    <div className="flex items-center gap-3 px-4 pb-4 pt-5">
+      <div className="relative grid size-9 shrink-0 place-items-center rounded-xl bg-sidebar-primary/15 text-sidebar-primary">
+        <svg viewBox="0 0 32 32" className="size-6" aria-hidden>
+          <path d="M16 3 5 7.5v7.2c0 6.9 4.7 12.3 11 13.8 6.3-1.5 11-6.9 11-13.8V7.5L16 3Z" fill="none" stroke="currentColor" strokeWidth="2" />
+          <circle cx="16" cy="15" r="4.2" fill="none" stroke="currentColor" strokeWidth="2" />
+          <path d="M16 6.5v3M16 20.5v3M7.5 15h3M21.5 15h3" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+        </svg>
+      </div>
       <div className="leading-tight">
-        <div className="text-sm font-semibold text-sidebar-accent-foreground">SOC Investigator</div>
-        <div className="text-[11px] text-sidebar-foreground/70">Agent IA d'investigation</div>
+        <div className="font-display text-[15px] font-semibold text-sidebar-accent-foreground">SOC Investigator</div>
+        <div className="text-[11px] text-sidebar-foreground/60">Wazuh · Agent IA · GLPI</div>
       </div>
     </div>
   );
@@ -44,40 +64,60 @@ function Logo() {
 
 function Sidebar() {
   const pending = useApprovals("en_attente");
-  const count = pending.data?.length ?? 0;
+  const pipeline = usePipeline();
+  const counts: Record<string, number> = {
+    approvals: pending.data?.length ?? 0,
+    incidents: (pipeline.data?.incidents.by_status["collecting"] ?? 0) + (pipeline.data?.incidents.by_status["investigating"] ?? 0),
+  };
   const path = useRouterState({ select: (s) => s.location.pathname });
   return (
-    <aside className="no-print fixed inset-y-0 left-0 z-30 flex w-56 flex-col border-r border-sidebar-border bg-sidebar text-sidebar-foreground">
+    <aside className="no-print fixed inset-y-0 left-0 z-30 flex w-60 flex-col border-r border-sidebar-border bg-sidebar text-sidebar-foreground">
       <Logo />
-      <nav className="flex-1 space-y-0.5 px-2 py-2" aria-label="Navigation principale">
-        {NAV.map((item) => {
-          const active = item.to === "/" ? path === "/" : path.startsWith(item.to);
-          const Icon = item.icon;
-          return (
-            <Link
-              key={item.to}
-              to={item.to}
-              className={cn(
-                "flex items-center gap-2.5 rounded-md px-3 py-2 text-sm transition-colors",
-                active ? "bg-sidebar-accent font-medium text-sidebar-accent-foreground" : "hover:bg-sidebar-accent/60 hover:text-sidebar-accent-foreground",
-              )}
-              aria-current={active ? "page" : undefined}
-            >
-              <Icon className="size-4" />
-              <span className="flex-1">{item.label}</span>
-              {"badge" in item && count > 0 ? (
-                <span className="tabular rounded-full bg-collecte px-1.5 text-[11px] font-semibold text-white" aria-label={`${count} en attente`}>
-                  {count}
-                </span>
-              ) : null}
-            </Link>
-          );
-        })}
+      <nav className="flex-1 space-y-5 overflow-y-auto px-3 py-2" aria-label="Navigation principale">
+        {NAV.map((group) => (
+          <div key={group.section}>
+            <div className="px-3 pb-1.5 text-[10px] font-semibold uppercase tracking-[0.14em] text-sidebar-foreground/45">{group.section}</div>
+            <div className="space-y-0.5">
+              {group.items.map((item) => {
+                const active = item.to === "/" ? path === "/" : path.startsWith(item.to);
+                const Icon = item.icon;
+                const n = "counter" in item ? counts[item.counter] ?? 0 : 0;
+                return (
+                  <Link
+                    key={item.to}
+                    to={item.to}
+                    className={cn(
+                      "group relative flex items-center gap-2.5 rounded-lg px-3 py-2 text-sm transition-colors",
+                      active ? "bg-sidebar-accent font-medium text-sidebar-accent-foreground" : "hover:bg-sidebar-accent/50 hover:text-sidebar-accent-foreground",
+                    )}
+                    aria-current={active ? "page" : undefined}
+                  >
+                    {active ? <span className="absolute inset-y-1.5 left-0 w-[3px] rounded-r bg-sidebar-primary shadow-[0_0_12px_var(--sidebar-primary)]" /> : null}
+                    <Icon className={cn("size-4", active ? "text-sidebar-primary" : "opacity-80")} />
+                    <span className="flex-1">{item.label}</span>
+                    {n > 0 ? (
+                      <span
+                        className={cn(
+                          "tabular rounded-full px-1.5 text-[11px] font-semibold",
+                          item.to === "/incidents" ? "bg-attaque/90 text-white" : "bg-collecte text-black/80",
+                        )}
+                        aria-label={`${n} en cours`}
+                      >
+                        {n}
+                      </span>
+                    ) : null}
+                  </Link>
+                );
+              })}
+            </div>
+          </div>
+        ))}
       </nav>
-      <div className="border-t border-sidebar-border px-4 py-3 text-[11px] leading-relaxed text-sidebar-foreground/70">
-        La passerelle décide, jamais le LLM.
-        <br />
-        ENSA Béni Mellal · 2026
+      <div className="m-3 rounded-lg border border-sidebar-border bg-sidebar-accent/40 px-3 py-2.5 text-[11px] leading-relaxed text-sidebar-foreground/70">
+        <div className="flex items-center gap-1.5 font-medium text-sidebar-accent-foreground">
+          <Gauge className="size-3.5 text-sidebar-primary" /> Chaîne automatique
+        </div>
+        L'agent enquête et ouvre les tickets ; les actions de réponse restent votre décision.
       </div>
     </aside>
   );
@@ -92,7 +132,8 @@ function Header() {
   const worst = list.some((c) => c.status === "hors_ligne") ? "hors_ligne" : list.some((c) => c.status === "degrade") ? "degrade" : "ok";
   const pending = useApprovals("en_attente");
   return (
-    <header className="no-print sticky top-0 z-20 flex h-14 items-center gap-4 border-b bg-background/95 px-6 backdrop-blur">
+    <header className="no-print sticky top-0 z-20 flex h-14 items-center gap-4 border-b border-border/60 bg-background/70 px-6 backdrop-blur-xl">
+      <PipelineChip />
       <TooltipProvider delayDuration={200}>
         <Tooltip>
           <TooltipTrigger asChild>
@@ -115,7 +156,7 @@ function Header() {
 
       {health.data ? (
         <span className="rounded border px-2 py-0.5 font-mono text-[11px] text-muted-foreground" title="Sources de données et modèle de langage du service">
-          sources : {health.data.backend === "simulation" ? "laboratoire simulé" : "Wazuh réel"} · LLM : {health.data.llm}
+          {health.data.backend === "simulation" ? "laboratoire simulé" : "Wazuh réel"} · LLM {health.data.llm === "offline" && health.data.llm_configured === "groq" ? "règles (clé Groq absente)" : health.data.llm}
         </span>
       ) : null}
 
@@ -140,7 +181,6 @@ function Header() {
               <div className="text-sm font-medium">{session.user.name}</div>
               <div className="text-[11px] text-muted-foreground">
                 {ROLE_LABEL[session.user.role]}
-                {session.provider === "keycloak" ? " · Keycloak" : ""}
               </div>
             </div>
             {session.provider === "keycloak" && accountUrl() ? (
@@ -148,10 +188,11 @@ function Header() {
                 href={accountUrl() ?? "#"}
                 target="_blank"
                 rel="noreferrer"
-                className="text-[11px] text-muted-foreground hover:text-foreground hover:underline"
-                title="Compte Keycloak : mot de passe, double authentification, sessions"
+                className="inline-flex size-8 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground"
+                title="Mon compte Keycloak : mot de passe, double authentification, sessions"
+                aria-label="Mon compte"
               >
-                Mon compte
+                <UserCog className="size-4" />
               </a>
             ) : null}
             <button
@@ -169,6 +210,26 @@ function Header() {
         ) : null}
       </div>
     </header>
+  );
+}
+
+/** Pastille temps réel : état de la chaîne alertes -> incidents -> investigation -> ticket. */
+function PipelineChip() {
+  const p = usePipeline();
+  const d = p.data;
+  const collecting = d?.incidents.by_status["collecting"] ?? 0;
+  const investigating = d?.incidents.by_status["investigating"] ?? 0;
+  const on = !!d?.config.enabled;
+  return (
+    <Link to="/" className="flex items-center gap-2 rounded-full border border-border/70 bg-card/60 px-3 py-1 text-xs hover:border-primary/50">
+      <span className={cn("live-dot size-2 rounded-full", on ? "bg-controle text-controle" : "bg-muted-foreground text-muted-foreground")} />
+      <span className="font-medium">{!d ? "Chaîne…" : on ? "Chaîne active" : "Chaîne en pause"}</span>
+      {d ? (
+        <span className="tabular text-muted-foreground">
+          · {collecting} en regroupement · {investigating} en investigation
+        </span>
+      ) : null}
+    </Link>
   );
 }
 
@@ -195,14 +256,20 @@ export function AppShell({ children }: { children: ReactNode }) {
 
   if (path === "/login") return <>{children}</>;
   if (!ready || !session) {
-    return <div className="flex min-h-screen items-center justify-center text-sm text-muted-foreground">Chargement…</div>;
+    return (
+      <div className="ops-bg flex min-h-screen items-center justify-center gap-3 text-sm text-muted-foreground">
+        <span className="live-dot size-2 rounded-full bg-primary text-primary" /> Chargement de la session…
+      </div>
+    );
   }
   return (
     <EvidenceProvider>
-      <Sidebar />
-      <div className="pl-56">
-        <Header />
-        <main className="mx-auto max-w-[1600px] px-6 py-6">{children}</main>
+      <div className="ops-bg min-h-screen">
+        <Sidebar />
+        <div className="pl-60">
+          <Header />
+          <main className="mx-auto max-w-[1600px] px-6 py-6">{children}</main>
+        </div>
       </div>
     </EvidenceProvider>
   );

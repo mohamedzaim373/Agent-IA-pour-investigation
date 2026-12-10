@@ -4,7 +4,8 @@ import type {
   LabScenario, LaunchRequest, LaunchResult, LevelDecision, LoginResponse, Nature, Observable, Plan, PlanStep, Policy,
   PolicyDecision, RawChainRow, Report, RiskClass, Role, Scenario, Stats, SyncResult, TimelineEvent, TimelineView, ToolCall,
   Verdict, KbStats, KbSearchParams, KbSearchResult, KbDocument, AlertContext, CveInfo, Correlation, CorrelationSummary,
-  HostVulnerability, ReportReference, ReportDetection, ReportVulnerability, ReportRisk, CorrelationInReport,
+  HostVulnerability, ReportReference, ReportDetection, ReportVulnerability, ReportRisk, CorrelationInReport, User,
+  Incident, IncidentDetail, PipelineState, PipelineEvent, Ticket, TicketStatus, ReplayInfo,
 } from "@/types/api";
 import { ApiError } from "./errors";
 import { getBaseUrl, getSession, setSession } from "./settings";
@@ -104,32 +105,36 @@ interface RawEvalRun {
 // Requêtes HTTP
 // ---------------------------------------------------------------------------
 
-/** Fournisseur du jeton d'accès : jeton saisi (mode token) ou jeton Keycloak rafraîchi (src/lib/auth.ts). */
+/** Jeton de service (mode « token », tests) ; en mode Keycloak la session est portée par des cookies HttpOnly. */
 let tokenProvider: () => Promise<string | undefined> = async () => getSession()?.token || undefined;
 export function setTokenProvider(fn: () => Promise<string | undefined>) {
   tokenProvider = fn;
 }
 
 async function http<T>(method: "GET" | "POST", path: string, body?: unknown, token?: string): Promise<T> {
-  const headers: Record<string, string> = { Accept: "application/json" };
+  // X-SOC-Client : exigé par le service sur les requêtes modifiantes authentifiées par cookie (CSRF).
+  const headers: Record<string, string> = { Accept: "application/json", "X-SOC-Client": "1" };
   const tok = token ?? (await tokenProvider());
   if (tok) headers["Authorization"] = `Bearer ${tok}`;
   if (body !== undefined) headers["Content-Type"] = "application/json";
   let res: Response;
   try {
-    res = await fetch(`${getBaseUrl()}${path}`, { method, headers, ...(body !== undefined ? { body: JSON.stringify(body) } : {}) });
+    res = await fetch(`${getBaseUrl()}${path}`, {
+      method, headers, credentials: "same-origin", ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+    });
   } catch {
     throw new ApiError(0, `Service injoignable (${getBaseUrl()}). Vérifiez que « uvicorn app.api:app » est lancé.`);
   }
   if (res.status === 401) {
-    if (!token) setSession(null, getSession()?.provider !== "keycloak");
-    let detail = "jeton absent ou invalide";
+    const isLogin = path === "/auth/login";
+    if (!token && !isLogin) setSession(null, getSession()?.provider !== "keycloak");
+    let detail = "session absente ou expirée";
     try {
       detail = ((await res.json()) as { detail?: string }).detail ?? detail;
     } catch {
       /* corps non JSON */
     }
-    throw new ApiError(401, `Authentification refusée : ${detail}. Reconnectez-vous.`);
+    throw new ApiError(401, isLogin ? detail : `Authentification refusée : ${detail}. Reconnectez-vous.`);
   }
   if (!res.ok) {
     let detail = res.statusText;
@@ -420,17 +425,27 @@ function toEvaluation(r: RawEvalRun): EvaluationRun {
 // API exposée à l'interface
 // ---------------------------------------------------------------------------
 
+const toUser = (m: RawMe): User => ({
+  name: m.name, role: ROLE[m.role] ?? "analyste", analyst_id: m.analyst_id, backend_role: m.role, can_approve: m.can_approve,
+  can_read_audit: m.can_read_audit, max_autonomy: m.max_autonomy, tools: m.tools, policy_max_level: m.policy_max_level, default_level: m.default_level,
+});
+
 export const backend = {
+  /** Jeton de service (mode « token » : tests automatisés). */
   async login(token: string): Promise<LoginResponse> {
     const m = await http<RawMe>("GET", "/me", undefined, token);
-    return {
-      access_token: token,
-      user: {
-        name: m.name, role: ROLE[m.role] ?? "analyste", analyst_id: m.analyst_id, backend_role: m.role, can_approve: m.can_approve,
-        can_read_audit: m.can_read_audit, max_autonomy: m.max_autonomy, tools: m.tools, policy_max_level: m.policy_max_level, default_level: m.default_level,
-      },
-    };
+    return { access_token: token, user: toUser(m) };
   },
+  /** E-mail + mot de passe vérifiés par Keycloak ; la session est posée en cookies HttpOnly. */
+  async passwordLogin(email: string, password: string): Promise<LoginResponse> {
+    const m = await http<RawMe>("POST", "/auth/login", { email, password });
+    return { access_token: "", user: toUser(m) };
+  },
+  async session(): Promise<LoginResponse> {
+    const m = await http<RawMe>("GET", "/me");
+    return { access_token: "", user: toUser(m) };
+  },
+  logout: () => http<{ ok: boolean }>("POST", "/auth/logout", {}),
   health: () => get<Health>("/health"),
   stats: () => get<Stats>("/stats"),
   labScenarios: () => get<LabScenario[]>("/scenarios"),
@@ -560,4 +575,19 @@ export const backend = {
   correlations: () => get<CorrelationSummary[]>("/correlations"),
   correlation: (id: string) => get<Correlation>(`/correlations/${enc(id)}`),
   runEvaluation: (level: AutonomyLevel, scenarios?: string[]) => post<{ id: string }>("/evaluations", { autonomy_level: level, ...(scenarios?.length ? { scenarios } : {}) }),
+
+  // --- Chaîne automatique : incidents, tickets SOC, flux temps réel ---
+  incidents: (status?: string) => get<Incident[]>(`/incidents${qs({ status })}`),
+  incident: (id: string) => get<IncidentDetail>(`/incidents/${enc(id)}`),
+  reinvestigate: (id: string) => post<Incident>(`/incidents/${enc(id)}/investigate`, {}),
+  closeIncident: (id: string, reason: string) => post<Incident>(`/incidents/${enc(id)}/close`, { reason }),
+  pipeline: () => get<PipelineState>("/pipeline"),
+  pipelineEvents: (after: number) => get<PipelineEvent[]>(`/pipeline/events?after=${after}`),
+  replay: (scenarioId: string, speed = 20) => post<ReplayInfo>("/pipeline/replay", { scenario_id: scenarioId, speed }),
+  pollWazuh: () => post<{ fetched: number; added: number }>("/pipeline/poll", {}),
+  tickets: (status?: string) => get<Ticket[]>(`/tickets${qs({ status })}`),
+  ticket: (id: string) => get<Ticket>(`/tickets/${enc(id)}`),
+  addTicketNote: (id: string, text: string) => post<Ticket>(`/tickets/${enc(id)}/notes`, { text }),
+  setTicketStatus: (id: string, status: TicketStatus) => post<Ticket>(`/tickets/${enc(id)}/status`, { status }),
+  syncTickets: () => post<{ updated: number; provider: string }>("/tickets/sync", {}),
 };

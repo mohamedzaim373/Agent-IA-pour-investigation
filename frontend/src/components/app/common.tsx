@@ -9,7 +9,7 @@ export function PageHeader({ title, description, actions }: { title: string; des
   return (
     <div className="mb-5 flex flex-wrap items-end justify-between gap-3">
       <div>
-        <h1 className="text-xl font-semibold tracking-tight">{title}</h1>
+        <h1 className="font-display text-2xl font-semibold">{title}</h1>
         {description ? <p className="mt-1 max-w-3xl text-sm text-muted-foreground">{description}</p> : null}
       </div>
       {actions ? <div className="flex flex-wrap items-center gap-2">{actions}</div> : null}
@@ -19,10 +19,10 @@ export function PageHeader({ title, description, actions }: { title: string; des
 
 export function Panel({ title, actions, children, className, bodyClassName }: { title?: ReactNode; actions?: ReactNode; children: ReactNode; className?: string; bodyClassName?: string }) {
   return (
-    <section className={cn("rounded-md border bg-card text-card-foreground", className)}>
+    <section className={cn("glass text-card-foreground", className)}>
       {title ? (
-        <header className="flex items-center justify-between gap-2 border-b px-4 py-2.5">
-          <h2 className="text-sm font-semibold">{title}</h2>
+        <header className="flex items-center justify-between gap-2 border-b border-border/60 px-4 py-3">
+          <h2 className="font-display text-sm font-semibold">{title}</h2>
           {actions}
         </header>
       ) : null}
@@ -34,10 +34,11 @@ export function Panel({ title, actions, children, className, bodyClassName }: { 
 export function StatCard({ label, value, hint, tone }: { label: string; value: ReactNode; hint?: ReactNode; tone?: "attaque" | "collecte" | "controle" | "agent" | "ti" }) {
   const bar: Record<string, string> = { attaque: "bg-attaque", collecte: "bg-collecte", controle: "bg-controle", agent: "bg-agent", ti: "bg-ti" };
   return (
-    <div className="relative overflow-hidden rounded-md border bg-card px-4 py-3">
-      {tone ? <span className={cn("absolute inset-y-0 left-0 w-1", bar[tone])} aria-hidden /> : null}
+    <div className="glass relative overflow-hidden px-4 py-3">
+      {tone ? <span className={cn("absolute -right-6 -top-6 size-16 rounded-full opacity-25 blur-2xl", bar[tone])} aria-hidden /> : null}
+      {tone ? <span className={cn("absolute inset-y-3 left-0 w-[3px] rounded-r", bar[tone])} aria-hidden /> : null}
       <div className="text-xs font-medium text-muted-foreground">{label}</div>
-      <div className="tabular mt-1 text-2xl font-semibold tracking-tight">{value}</div>
+      <div className="font-display tabular mt-1 text-2xl font-semibold">{value}</div>
       {hint ? <div className="mt-0.5 text-xs text-muted-foreground">{hint}</div> : null}
     </div>
   );
@@ -45,7 +46,7 @@ export function StatCard({ label, value, hint, tone }: { label: string; value: R
 
 export function EmptyState({ title, children, icon }: { title: string; children?: ReactNode; icon?: ReactNode }) {
   return (
-    <div className="flex flex-col items-center justify-center gap-2 rounded-md border border-dashed px-6 py-10 text-center">
+    <div className="flex flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-border/80 px-6 py-10 text-center">
       <div className="text-muted-foreground">{icon ?? <Inbox className="size-6" />}</div>
       <div className="text-sm font-medium">{title}</div>
       {children ? <div className="max-w-md text-sm text-muted-foreground">{children}</div> : null}

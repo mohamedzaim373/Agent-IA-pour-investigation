@@ -8,6 +8,11 @@ from agent.llm.offline import OfflineLLM
 
 def make_llm(settings, pseudonymizer=None, pseudonymize: bool = True) -> BaseLLM:
     provider = settings.llm_provider
+    if provider == "groq" and not settings.groq_api_key:
+        # Pas de clé Groq : l'agent reste utilisable avec la référence à base de règles (hors ligne).
+        llm = OfflineLLM()
+        llm.note = "GROQ_API_KEY absente : raisonnement à base de règles (hors ligne)"
+        return llm
     if provider == "groq":
         from agent.llm.groq_client import GroqLLM
 

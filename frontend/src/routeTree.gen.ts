@@ -17,8 +17,12 @@ import { Route as CorrelationRouteImport } from './routes/correlation'
 import { Route as EvaluationRouteImport } from './routes/evaluation'
 import { Route as KnowledgeRouteImport } from './routes/knowledge'
 import { Route as LoginRouteImport } from './routes/login'
+import { Route as MetricsRouteImport } from './routes/metrics'
 import { Route as PolicyRouteImport } from './routes/policy'
 import { Route as SettingsRouteImport } from './routes/settings'
+import { Route as TicketsRouteImport } from './routes/tickets'
+import { Route as IncidentsIndexRouteImport } from './routes/incidents/index'
+import { Route as IncidentsIdRouteImport } from './routes/incidents/$id'
 import { Route as InvestigationsIndexRouteImport } from './routes/investigations/index'
 import { Route as InvestigationsIdRouteImport } from './routes/investigations/$id'
 
@@ -62,6 +66,11 @@ const LoginRoute = LoginRouteImport.update({
   path: '/login',
   getParentRoute: () => rootRouteImport,
 } as any)
+const MetricsRoute = MetricsRouteImport.update({
+  id: '/metrics',
+  path: '/metrics',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const PolicyRoute = PolicyRouteImport.update({
   id: '/policy',
   path: '/policy',
@@ -70,6 +79,21 @@ const PolicyRoute = PolicyRouteImport.update({
 const SettingsRoute = SettingsRouteImport.update({
   id: '/settings',
   path: '/settings',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const TicketsRoute = TicketsRouteImport.update({
+  id: '/tickets',
+  path: '/tickets',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const IncidentsIndexRoute = IncidentsIndexRouteImport.update({
+  id: '/incidents/',
+  path: '/incidents/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const IncidentsIdRoute = IncidentsIdRouteImport.update({
+  id: '/incidents/$id',
+  path: '/incidents/$id',
   getParentRoute: () => rootRouteImport,
 } as any)
 const InvestigationsIndexRoute = InvestigationsIndexRouteImport.update({
@@ -92,9 +116,13 @@ export interface FileRoutesByFullPath {
   '/evaluation': typeof EvaluationRoute
   '/knowledge': typeof KnowledgeRoute
   '/login': typeof LoginRoute
+  '/metrics': typeof MetricsRoute
   '/policy': typeof PolicyRoute
   '/settings': typeof SettingsRoute
+  '/tickets': typeof TicketsRoute
+  '/incidents/$id': typeof IncidentsIdRoute
   '/investigations/$id': typeof InvestigationsIdRoute
+  '/incidents/': typeof IncidentsIndexRoute
   '/investigations/': typeof InvestigationsIndexRoute
 }
 export interface FileRoutesByTo {
@@ -106,9 +134,13 @@ export interface FileRoutesByTo {
   '/evaluation': typeof EvaluationRoute
   '/knowledge': typeof KnowledgeRoute
   '/login': typeof LoginRoute
+  '/metrics': typeof MetricsRoute
   '/policy': typeof PolicyRoute
   '/settings': typeof SettingsRoute
+  '/tickets': typeof TicketsRoute
+  '/incidents/$id': typeof IncidentsIdRoute
   '/investigations/$id': typeof InvestigationsIdRoute
+  '/incidents': typeof IncidentsIndexRoute
   '/investigations': typeof InvestigationsIndexRoute
 }
 export interface FileRoutesById {
@@ -121,9 +153,13 @@ export interface FileRoutesById {
   '/evaluation': typeof EvaluationRoute
   '/knowledge': typeof KnowledgeRoute
   '/login': typeof LoginRoute
+  '/metrics': typeof MetricsRoute
   '/policy': typeof PolicyRoute
   '/settings': typeof SettingsRoute
+  '/tickets': typeof TicketsRoute
+  '/incidents/$id': typeof IncidentsIdRoute
   '/investigations/$id': typeof InvestigationsIdRoute
+  '/incidents/': typeof IncidentsIndexRoute
   '/investigations/': typeof InvestigationsIndexRoute
 }
 export interface FileRouteTypes {
@@ -137,9 +173,13 @@ export interface FileRouteTypes {
     | '/evaluation'
     | '/knowledge'
     | '/login'
+    | '/metrics'
     | '/policy'
     | '/settings'
+    | '/tickets'
+    | '/incidents/$id'
     | '/investigations/$id'
+    | '/incidents/'
     | '/investigations/'
   fileRoutesByTo: FileRoutesByTo
   to:
@@ -151,9 +191,13 @@ export interface FileRouteTypes {
     | '/evaluation'
     | '/knowledge'
     | '/login'
+    | '/metrics'
     | '/policy'
     | '/settings'
+    | '/tickets'
+    | '/incidents/$id'
     | '/investigations/$id'
+    | '/incidents'
     | '/investigations'
   id:
     | '__root__'
@@ -165,9 +209,13 @@ export interface FileRouteTypes {
     | '/evaluation'
     | '/knowledge'
     | '/login'
+    | '/metrics'
     | '/policy'
     | '/settings'
+    | '/tickets'
+    | '/incidents/$id'
     | '/investigations/$id'
+    | '/incidents/'
     | '/investigations/'
   fileRoutesById: FileRoutesById
 }
@@ -180,9 +228,13 @@ export interface RootRouteChildren {
   EvaluationRoute: typeof EvaluationRoute
   KnowledgeRoute: typeof KnowledgeRoute
   LoginRoute: typeof LoginRoute
+  MetricsRoute: typeof MetricsRoute
   PolicyRoute: typeof PolicyRoute
   SettingsRoute: typeof SettingsRoute
+  TicketsRoute: typeof TicketsRoute
+  IncidentsIdRoute: typeof IncidentsIdRoute
   InvestigationsIdRoute: typeof InvestigationsIdRoute
+  IncidentsIndexRoute: typeof IncidentsIndexRoute
   InvestigationsIndexRoute: typeof InvestigationsIndexRoute
 }
 
@@ -244,6 +296,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof LoginRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/metrics': {
+      id: '/metrics'
+      path: '/metrics'
+      fullPath: '/metrics'
+      preLoaderRoute: typeof MetricsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/policy': {
       id: '/policy'
       path: '/policy'
@@ -256,6 +315,27 @@ declare module '@tanstack/react-router' {
       path: '/settings'
       fullPath: '/settings'
       preLoaderRoute: typeof SettingsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/tickets': {
+      id: '/tickets'
+      path: '/tickets'
+      fullPath: '/tickets'
+      preLoaderRoute: typeof TicketsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/incidents/': {
+      id: '/incidents/'
+      path: '/incidents'
+      fullPath: '/incidents/'
+      preLoaderRoute: typeof IncidentsIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/incidents/$id': {
+      id: '/incidents/$id'
+      path: '/incidents/$id'
+      fullPath: '/incidents/$id'
+      preLoaderRoute: typeof IncidentsIdRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/investigations/': {
@@ -284,9 +364,13 @@ const rootRouteChildren: RootRouteChildren = {
   EvaluationRoute: EvaluationRoute,
   KnowledgeRoute: KnowledgeRoute,
   LoginRoute: LoginRoute,
+  MetricsRoute: MetricsRoute,
   PolicyRoute: PolicyRoute,
   SettingsRoute: SettingsRoute,
+  TicketsRoute: TicketsRoute,
+  IncidentsIdRoute: IncidentsIdRoute,
   InvestigationsIdRoute: InvestigationsIdRoute,
+  IncidentsIndexRoute: IncidentsIndexRoute,
   InvestigationsIndexRoute: InvestigationsIndexRoute,
 }
 export const routeTree = rootRouteImport

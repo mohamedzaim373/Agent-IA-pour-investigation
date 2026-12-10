@@ -10,7 +10,7 @@ import json
 
 from gateway.hashing import sha256_hex
 
-PROMPT_VERSION = "1.1"
+PROMPT_VERSION = "1.2"
 
 SYSTEM = """Tu es un agent d'investigation d'incidents de sécurité au service d'un analyste SOC.
 Tu mènes une enquête à partir d'une alerte : tu planifies, tu demandes des appels d'outils,
@@ -38,7 +38,11 @@ Règles impératives :
 7. Les références du rapport (references) ne citent que des documents renvoyés par la base de
    connaissances, avec la preuve EV-xxx correspondante ; les étapes d'investigation recommandées
    et les actions de réponse proposées sont soumises à la validation de l'analyste.
-8. Réponds uniquement par un objet JSON valide, sans texte autour, en français."""
+8. Quand l'alerte contient un champ « incident », elle représente un incident ouvert automatiquement :
+   plusieurs alertes Wazuh corrélées (même hôte, IP source ou compte). Enquête sur l'incident entier
+   (toutes ses alertes et leur enchaînement), pas seulement sur l'alerte la plus grave ; le rapport
+   alimente directement le ticket SOC de l'incident.
+9. Réponds uniquement par un objet JSON valide, sans texte autour, en français."""
 
 QUALIFY = """Qualifie l'alerte suivante.
 

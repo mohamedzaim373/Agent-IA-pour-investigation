@@ -12,8 +12,11 @@ chargée (`config/policy.yaml`) et, pour une enquête en cours, le fil d'événe
 
 | Écran | Routes utilisées |
 |---|---|
-| Connexion | `GET /api/auth/config` (mode token, keycloak ou mixed), Keycloak (Authorization Code + PKCE) ou jeton `scripts.create_token`, `GET /api/me`, `GET /api/health` — voir [authentification.md](authentification.md) |
-| Tableau de bord | `GET /api/stats`, `GET /api/investigations`, `GET /api/alerts?status=new`, `GET /api/health/connectors` |
+| Connexion | `GET /api/auth/config`, `POST /api/auth/login` (e-mail + mot de passe vérifiés par Keycloak, cookies HttpOnly), `POST /api/auth/logout`, `GET /api/me`, `GET /api/health` — voir [authentification.md](authentification.md) |
+| Centre d'opérations | `GET /api/pipeline`, `GET /api/pipeline/events?after=` (toutes les 2 s), `GET /api/incidents`, `GET /api/alerts`, `POST /api/pipeline/replay` (simulation), `POST /api/pipeline/poll` (live) |
+| Incidents | `GET /api/incidents`, `GET /api/incidents/{id}` (alertes, rapport, ticket), `POST /api/incidents/{id}/investigate`, `POST /api/incidents/{id}/close` — voir [chaine_automatique.md](chaine_automatique.md) |
+| Tickets SOC | `GET /api/tickets`, `GET /api/tickets/{id}`, `POST /api/tickets/{id}/notes`, `POST /api/tickets/{id}/status`, `POST /api/tickets/sync` |
+| Indicateurs (`/metrics`) | `GET /api/stats`, `GET /api/investigations`, `GET /api/alerts?status=new`, `GET /api/health/connectors` |
 | Alertes | `GET /api/alerts` (filtres niveau, hôte, recherche, statut), `POST /api/alerts/sync` (lecture de `wazuh-alerts-*`), `POST /api/alerts` (alerte collée ou saisie), `POST /api/alerts/{id}/dismiss`, `GET /api/scenarios`, `POST /api/investigations` (`alert_id`, `scenario_id` ou `alert`), `GET /api/policy` |
 | Investigation | `GET /api/investigations/{id}`, `…/events?after=` (toutes les 2 s), `…/plan`, `…/hypotheses`, `…/observables`, `…/tool-calls`, `…/timeline`, `…/attack`, `…/evidence/{EV}`, `…/report`, `…/report.md`, `POST …/directives`, `POST …/stop`, `GET /api/audit/{id}` |
 | Approbations | `GET /api/approvals?status=all`, `POST /api/approvals/{id}` |
@@ -23,7 +26,7 @@ chargée (`config/policy.yaml`) et, pour une enquête en cours, le fil d'événe
 | Base de connaissances | `GET /api/kb/stats`, `GET /api/kb/search` (filtres, mode hybride / dense / BM25, reranking), `GET /api/kb/documents/{doc_id}`, `GET /api/kb/wazuh-rules/{id}`, `POST /api/kb/alert-context`, `GET /api/ti/cve/{cve}`, `POST /api/kb/reindex` (responsable SOC) — voir [rag.md](rag.md) |
 | Corrélation | `POST /api/correlations` (`alert_id`, fenêtre), `GET /api/correlations`, `GET /api/correlations/{id}`, `GET /api/hosts/{host}/vulnerabilities` |
 | Paramètres | `GET /api/health`, `GET /api/health/connectors?force=true` |
-| Intégration Wazuh | `POST /api/alerts/wazuh` (en-tête `X-Webhook-Token`) : alerte ajoutée à la file, investigation lancée (désactivable : `WEBHOOK_AUTO_INVESTIGATE=false`) |
+| Intégration Wazuh | `POST /api/alerts/wazuh` (en-tête `X-Webhook-Token`) : alerte ajoutée à la file et envoyée dans la chaîne automatique (incident corrélé → investigation → ticket) |
 
 La documentation interactive de l'API est disponible sur `/api/docs`.
 
