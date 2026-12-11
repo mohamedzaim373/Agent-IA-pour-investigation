@@ -52,6 +52,7 @@ Wazuh ──► alertes ──► incident corrélé ──► investigation IA 
  + corrélation
 ```
 
+Résumé du projet : [docs/RESUME_PROJET.md](docs/RESUME_PROJET.md) ·
 Détails : [docs/architecture.md](docs/architecture.md) ·
 gouvernance : [docs/gouvernance.md](docs/gouvernance.md) ·
 modèle de preuves : [docs/modele_preuves.md](docs/modele_preuves.md) ·
