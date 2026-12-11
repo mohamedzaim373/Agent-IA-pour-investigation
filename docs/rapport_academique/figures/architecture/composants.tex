@@ -1,0 +1,40 @@
+% Diagramme de composants
+\begin{tikzpicture}[node distance=3mm and 5mm,font=\scriptsize,
+  comp/.style={draw=Bleu,fill=white,rectangle,minimum width=27mm,minimum height=8mm,align=center,font=\scriptsize},
+  pkg/.style={draw=Bleu,fill=BleuClair!40,rounded corners=2pt,inner sep=5pt}]
+\node[comp] (api) {\code{api.py}\\routes REST, SSE};
+\node[comp,below=of api] (pipe) {\code{pipeline.py}\\IncidentEngine};
+\node[comp,below=of pipe] (alerts) {\code{alerts.py}\\file d'alertes};
+\node[comp,below=of alerts] (tick) {\code{ticketing.py}\\GLPI / interne};
+\node[comp,below=of tick] (live) {\code{live.py}\\EventBus, SSE};
+\node[comp,below=of live] (oidc) {\code{oidc.py}, \code{auth.py}\\Keycloak, rôles};
+\begin{scope}[on background layer]\node[pkg,fit=(api)(oidc),label={[font=\small\bfseries]above:app/}] (papp) {};\end{scope}
+\node[comp,right=14mm of api] (graph) {\code{graph.py}\\graphe LangGraph};
+\node[comp,below=of graph] (llm) {\code{llm/}\\Groq, Ollama, règles};
+\node[comp,below=of llm] (corr) {\code{correlation.py}};
+\node[comp,below=of corr] (val) {\code{validator.py}};
+\node[comp,below=of val] (ent) {\code{entities.py}};
+\begin{scope}[on background layer]\node[pkg,fit=(graph)(ent),label={[font=\small\bfseries]above:agent/}] (pagent) {};\end{scope}
+\node[comp,below=8mm of ent] (ev) {\code{evidence/}\\store, rapport};
+\node[comp,right=14mm of graph] (gw) {\code{gateway.py}};
+\node[comp,below=of gw] (pol) {\code{policy.py}\\+ \code{policy.yaml}};
+\node[comp,below=of pol] (aud) {\code{audit.py}\\journal chaîné};
+\node[comp,below=of aud] (inj) {\code{injection.py}};
+\node[comp,below=of inj] (priv) {\code{privacy.py}};
+\begin{scope}[on background layer]\node[pkg,fit=(gw)(priv),label={[font=\small\bfseries]above:gateway/}] (pgw) {};\end{scope}
+\node[comp,right=14mm of gw] (wz) {\code{wazuh.py}};
+\node[comp,below=of wz] (ti) {\code{threat\_intel.py}};
+\node[comp,below=of ti] (misp) {\code{misp.py}};
+\node[comp,below=of misp] (vi) {\code{vuln\_intel.py}};
+\node[comp,below=of vi] (sim) {\code{simulation.py}};
+\begin{scope}[on background layer]\node[pkg,fit=(wz)(sim),label={[font=\small\bfseries]above:connectors/}] (pcon) {};\end{scope}
+\node[comp,below=8mm of priv] (kbe) {\code{rag/kb/engine.py}\\recherche hybride};
+\node[comp,below=8mm of sim] (att) {\code{rag/retriever.py}\\\code{attack\_search}};
+\draw[fleche] (papp.east) -- (pagent.west);
+\draw[fleche] (pagent.east) -- (pgw.west);
+\draw[fleche] (pgw.east) -- (pcon.west);
+\draw[fleche] (pgw.south) -- (kbe.north);
+\draw[fleche] (pgw.south east) -- (att.north west);
+\draw[fleche] (pagent.south) -- (ev.north);
+\draw[flechep] (ev.east) -- (aud.west);
+\end{tikzpicture}

@@ -1,0 +1,22 @@
+% Cycle de vie de l'agent (graphe LangGraph)
+\begin{tikzpicture}[node distance=9mm and 14mm,font=\scriptsize]
+\node[circle,fill=black,minimum size=3mm] (s) {};
+\node[etat,right=of s] (q) {qualify};
+\node[etat,right=of q] (p) {plan};
+\node[etat,right=of p] (a) {act};
+\node[etat,below=14mm of a] (o) {observe};
+\node[etat,right=18mm of a] (c) {conclude};
+\node[etat,below=14mm of c] (v) {validate};
+\node[circle,draw,inner sep=1pt,right=12mm of v] (e) {\tikz\fill (0,0) circle (1.2mm);};
+\draw[fleche] (s) -- (q);
+\draw[fleche] (q) -- (p);
+\draw[fleche] (p) -- (a);
+\draw[fleche] (a) -- node[etiq,above]{stop\_reason} (c);
+\draw[fleche] (a) to[bend left=15] node[etiq,right]{résultat} (o);
+\draw[fleche] (o) to[bend left=15] node[etiq,left,align=right]{étapes\\restantes} (a);
+\draw[fleche] (o.west) -| node[etiq,pos=0.25,below]{needs\_replan} (p.south);
+\draw[fleche] (o.east) -- node[etiq,below]{arrêt} (c.south west);
+\draw[fleche] (c) -- (v);
+\draw[fleche] (v) -- node[etiq,above]{ok} (e);
+\draw[fleche] (v.north east) to[bend right=40] node[etiq,right]{needs\_repair\\(1 fois, LLM réel)} (c.east);
+\end{tikzpicture}

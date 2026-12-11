@@ -1,0 +1,26 @@
+% Ordre réel des contrôles de la passerelle (gateway/gateway.py : ToolGateway.call, gateway/policy.py : decide)
+\begin{tikzpicture}[node distance=3mm and 6mm,font=\scriptsize,
+  ctl/.style={bloc,font=\scriptsize,text width=78mm,minimum height=6mm},
+  ko/.style={blocr,text width=24mm,minimum height=6mm,font=\scriptsize}]
+\node[blocg,font=\scriptsize,text width=78mm] (in) {appel d'outil proposé par le LLM\\(nom, arguments, justification)};
+\node[ctl,below=of in] (c1) {1. outil connu (\code{TOOL\_SCHEMAS})};
+\node[ctl,below=of c1] (c2) {2. arguments validés (Pydantic strict)};
+\node[ctl,below=of c2] (c3) {3. outil déclaré et activé (politique)};
+\node[ctl,below=of c3] (c4) {4. classe \code{action} : refus (N3 non implémenté)};
+\node[ctl,below=of c4] (c5) {5. outil dans les droits du rôle};
+\node[ctl,below=of c5] (c6) {6. contraintes (index, fenêtre, liste blanche TI, observable interne, $k$)};
+\node[ctl,below=of c6] (c7) {7. budgets (par outil, global, jetons, durée)};
+\node[decision,font=\scriptsize,below=4mm of c7,text width=22mm,aspect=2.2] (lv) {classe auto. au niveau ?};
+\node[blocp,font=\scriptsize,right=12mm of lv,text width=28mm] (ap) {demande d'approbation\\(analyste, 900 s)};
+\node[blocv,font=\scriptsize,below=4mm of lv,text width=78mm] (ex) {exécution : délai, 2 tentatives\\réponse bien formée ?};
+\node[blocv,font=\scriptsize,below=of ex,text width=78mm] (sc) {analyse d'injection, empreinte SHA-256, audit \code{tool\_call}};
+\node[ko,right=10mm of c4] (d1) {refus journalisé \code{tool\_denied} (règle GP-0x)};
+\draw[fleche] (in) -- (c1); \draw[fleche] (c1) -- (c2); \draw[fleche] (c2) -- (c3); \draw[fleche] (c3) -- (c4);
+\draw[fleche] (c4) -- (c5); \draw[fleche] (c5) -- (c6); \draw[fleche] (c6) -- (c7); \draw[fleche] (c7) -- (lv);
+\draw[fleche] (lv) -- node[etiq,right]{oui} (ex);
+\draw[fleche] (lv) -- node[etiq,above]{non} (ap);
+\draw[fleche] (ap) |- node[etiq,pos=0.25,right]{approuvé} (ex);
+\foreach \c in {c1,c2,c3,c4,c5,c6,c7} \draw[flechep] (\c.east) -- (d1.west);
+\draw[flechep] (ap.north) -- node[etiq,right]{rejeté / délai} (ap.north|-d1.south);
+\draw[fleche] (ex) -- (sc);
+\end{tikzpicture}

@@ -1,0 +1,86 @@
+% =====================================================================
+%  Conclusion générale
+% =====================================================================
+\chapter*{Conclusion générale}
+\addcontentsline{toc}{chapter}{Conclusion générale}
+\markboth{Conclusion générale}{Conclusion générale}
+
+Les centres opérationnels de sécurité font face à un déséquilibre durable entre le volume
+d'alertes produites par les SIEM et le temps dont disposent les analystes pour les
+investiguer. Chaque alerte appelle les mêmes gestes : comprendre la règle qui l'a déclenchée,
+rechercher les événements voisins, vérifier la réputation des indicateurs, rattacher le
+comportement à une technique d'attaque, conclure et documenter. Ce travail est répétitif,
+exigeant et sensible à la fatigue. Les grands modèles de langage offrent une capacité nouvelle
+à lire, relier et rédiger, mais ils ignorent ce qui s'est réellement passé dans
+l'infrastructure, peuvent affirmer des faits inexacts et sont exposés à la manipulation par les
+données qu'ils lisent. La problématique de ce projet était donc la suivante : comment exploiter
+ces modèles pour automatiser l'investigation des alertes Wazuh sans renoncer à la fiabilité, à
+la traçabilité et au contrôle humain qu'exige un SOC ?
+
+Pour y répondre, nous avons conçu et réalisé une plateforme qui transforme automatiquement les
+alertes Wazuh en incidents investigués et documentés. Les alertes, reçues par webhook ou
+relevées dans l'indexeur, sont regroupées en incidents selon les entités qu'elles partagent.
+Chaque incident est confié à un agent orchestré par LangGraph, qui planifie son investigation,
+interroge les journaux, la Threat Intelligence et une base de connaissances de 15\,827
+documents, puis rédige un rapport dont chaque affirmation renvoie à une preuve. Un ticket SOC
+est ouvert ou mis à jour, et l'analyste valide ou rejette la conclusion. L'ensemble est
+supervisé depuis une interface authentifiée par Keycloak et mise à jour en temps réel.
+
+Le premier apport de ce travail est architectural. Le raisonnement de l'agent est séparé de
+l'exécution : le modèle ne fait que demander des appels d'outils, et c'est une passerelle
+indépendante qui les autorise, les soumet à l'analyste ou les refuse, selon une politique
+déclarative, des niveaux d'autonomie et des budgets. Les données lues dans les journaux sont
+traitées comme non fiables, analysées et isolées avant d'être présentées au modèle. Chaque
+appel est consigné dans un journal d'audit en ajout seul, chaîné par SHA-256, et chaque preuve
+est vérifiée par rapport à ce journal. Le deuxième apport est la base de connaissances : des
+sources hétérogènes (règles Wazuh, ATT\&CK, Sigma, NIST, Elastic, Splunk) découpées selon leur
+structure, interrogées par une recherche hybride combinant BM25, vecteurs denses, fusion RRF et
+reranking. Le troisième est la corrélation, qui fait de l'incident, et non plus de l'alerte,
+l'unité de travail de l'analyste, et qui vérifie la séquence d'attaque sur les événements bruts
+avant de conclure.
+
+Les résultats obtenus doivent être lus avec précision. L'évaluation de la recherche sur 36
+requêtes annotées montre que la recherche hybride avec reranking retrouve le document pertinent
+dans les cinq premiers résultats pour toutes les requêtes (Recall@5 = 1,00, MRR = 0,93), là où
+BM25 seul et la recherche dense échouent sur des requêtes différentes ; la récupération guidée
+par l'alerte retrouve la règle exacte pour les six scénarios. Il s'agit d'une mesure de
+pertinence documentaire, et non de précision de détection. Sur les six scénarios simulés, l'agent
+de référence, un moteur à règles fonctionnant hors ligne, rend le verdict attendu dans chaque
+cas, avec une précision moyenne de 0,85 et un rappel de 0,92 sur les techniques ATT\&CK ; il
+écarte le faux positif SCCM, résiste à l'injection du scénario S5 sans exécuter l'action
+demandée, et reconstitue la séquence de force brute, connexion et exécution du scénario S6. La
+suite de tests automatisés (202 tests backend réussis, deux ignorés faute de dépendances, quatre
+tests frontend et trois parcours de bout en bout) vérifie le fonctionnement et les propriétés de
+sécurité de la plateforme.
+
+Le projet a rencontré plusieurs difficultés : l'hétérogénéité des formats des sources de
+connaissances (XML Wazuh non conforme, STIX, YAML, TOML, PDF), l'évolution de ces sources pendant
+le projet (réorganisation des tactiques d'ATT\&CK, passage d'abuse.ch à un accès par clé),
+l'absence d'environnement réel dans lequel rejouer les attaques, et la nécessité de rendre
+l'évaluation reproductible sans dépendre d'un service de LLM externe. Elles ont conduit à des
+choix assumés : scénarios simulés avec vérité terrain, moteur de référence hors ligne,
+mécanismes de repli pour chaque dépendance externe.
+
+Ces choix expliquent aussi les limites du travail. La validation repose sur un laboratoire
+simulé et sur un moteur à règles ; aucune campagne n'a été conduite avec un véritable LLM, sur
+un Wazuh alimenté par des attaques réelles, ni avec des analystes. Le flux d'authentification par
+mot de passe, déprécié, devrait être remplacé par le flux \EN{Authorization Code} avec PKCE, et
+plusieurs heuristiques (détection d'injection, pseudonymisation) peuvent être contournées. Ces
+limites n'invalident pas l'architecture, mais elles interdisent de présenter les résultats comme
+une validation opérationnelle.
+
+Les perspectives découlent directement de ce constat. La priorité est d'évaluer la plateforme
+dans le laboratoire réel décrit dans ce mémoire, puis sur des jeux de données publics, et de
+comparer plusieurs modèles de langage avec le même protocole, afin de mesurer ce qu'un LLM
+apporte réellement au moteur de référence et ce que la base de connaissances apporte aux
+investigations. Viendront ensuite le renforcement de l'authentification et de la détection
+d'injection, l'extension de la corrélation, l'observabilité, puis, une fois la fiabilité
+établie, l'étude d'actions de confinement réversibles, toujours soumises à l'approbation d'un
+analyste.
+
+Au terme de ce projet, la plateforme réalisée montre qu'il est possible d'associer
+l'autonomie d'un agent fondé sur un LLM aux exigences de contrôle d'un SOC, à condition de
+concevoir la sécurité comme une propriété de l'architecture plutôt que comme une qualité attendue
+du modèle. C'est, à nos yeux, l'enseignement principal de ce travail : dans un domaine où une
+erreur peut coûter cher, l'intelligence artificielle doit d'abord être bornée, traçable et
+vérifiable pour devenir utile à l'analyste.

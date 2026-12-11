@@ -1,0 +1,29 @@
+% Diagramme de flux de données (DFD niveau 1)
+\begin{tikzpicture}[node distance=6mm and 13mm,font=\scriptsize,
+  proc/.style={draw=Bleu,fill=BleuClair,circle,align=center,font=\scriptsize,minimum size=17mm,inner sep=1pt},
+  ext/.style={draw=Gris,fill=GrisClair,rectangle,align=center,font=\scriptsize,minimum width=20mm,minimum height=8mm},
+  store/.style={draw=Bleu,fill=white,align=center,font=\scriptsize,minimum width=24mm,minimum height=6mm,
+                path picture={\draw[Bleu] (path picture bounding box.north west) -- (path picture bounding box.south west);}}]
+\node[ext] (wz) {Wazuh};
+\node[proc,right=of wz] (p1) {1. Recevoir\\et corréler};
+\node[proc,right=of p1] (p2) {2. Investiguer};
+\node[proc,right=of p2] (p3) {3. Rapporter\\et ticket};
+\node[ext,right=of p3] (an) {Analyste};
+\node[store,below=10mm of p1] (s1) {D1 alertes, incidents};
+\node[store,below=10mm of p2] (s2) {D2 audit, preuves};
+\node[store,above=10mm of p2] (s3) {D3 base de connaissances};
+\node[ext,above=10mm of wz] (idx) {Wazuh Indexer};
+\node[ext,above=10mm of p3] (ti) {Services de TI};
+\node[ext,below=10mm of p3] (gl) {GLPI};
+\node[ext,below=10mm of an] (llm) {LLM};
+\draw[fleche] (wz) -- node[etiq,above]{alerte JSON} (p1);
+\draw[fleche] (p1) -- node[etiq,above]{incident} (p2);
+\draw[fleche] (p2) -- node[etiq,above]{rapport} (p3);
+\draw[fleche] (p3) -- node[etiq,above]{ticket, SSE} (an);
+\draw[fleche] (an.north) |- node[etiq,pos=0.75,above]{validation, consignes} ($(p2.north east)+(4mm,6mm)$) -- (p2.north east);
+\draw[fleche] (p1) -- (s1); \draw[fleche] (p2) -- (s2); \draw[fleche] (s3) -- node[etiq,right]{fragments} (p2);
+\draw[fleche] (idx) -- node[etiq,above,sloped]{événements} (p2);
+\draw[fleche] (ti) -- node[etiq,above,sloped]{réputation} (p2);
+\draw[fleche] (p3) -- (gl);
+\draw[fleche,<->] (p2.south east) -- node[etiq,above,sloped]{prompts pseudonymisés} (llm.west);
+\end{tikzpicture}

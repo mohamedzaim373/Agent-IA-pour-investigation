@@ -1,0 +1,503 @@
+% =====================================================================
+%  Annexes A à I
+% =====================================================================
+
+% ---------------------------------------------------------------------
+\chapter{Diagrammes UML complémentaires}\label{ann:uml}
+
+Cette annexe complète les diagrammes du \cref{chap:analyse} et du \cref{chap:conception} par deux
+vues qui n'y figurent pas : le cycle de vie d'un incident et le modèle de données persistant.
+
+\section{Diagramme d'états d'un incident}
+
+La \cref{fig:etat-incident} représente les états de la colonne \code{status} de la table
+\code{incidents} et les transitions programmées dans \fichier{app/pipeline.py}. Deux points
+méritent d'être soulignés. D'une part, une alerte de niveau inférieur au seuil
+(\code{PIPELINE\_MIN\_LEVEL}, 5 par défaut) n'ouvre pas d'incident, mais peut rejoindre un incident
+existant si elle partage une entité avec lui ; seule une alerte de niveau suffisant rouvre un
+incident déjà investigué. D'autre part, un incident clos n'est plus candidat au regroupement : une
+nouvelle alerte ouvre alors un nouvel incident, et seule une relance explicite de l'analyste peut
+relancer l'investigation d'un incident clos.
+
+\begin{figure}[H]
+\centering
+\resizebox{\linewidth}{!}{\input{figures/uml/etat_incident}}
+\caption{Diagramme d'états d'un incident}\label{fig:etat-incident}
+\source{Réalisation personnelle, d'après \fichier{app/pipeline.py}.}
+\end{figure}
+
+\section{Modèle de données}
+
+La \cref{fig:modele-donnees} présente les tables principales définies dans \fichier{evidence/db.py}
+avec SQLAlchemy Core, et leurs liens logiques. Les liens ne sont pas déclarés comme clés étrangères
+dans le schéma : ils sont maintenus par l'application. Les tables \code{evaluations},
+\code{ti\_cache}, \code{kev\_catalog}, \code{cve\_records} et \code{correlations} ne sont pas
+représentées pour la lisibilité.
+
+\begin{figure}[H]
+\centering
+\resizebox{\linewidth}{!}{\input{figures/uml/modele_donnees}}
+\caption{Modèle de données persistant (tables principales)}\label{fig:modele-donnees}
+\source{Réalisation personnelle, d'après \fichier{evidence/db.py}.}
+\end{figure}
+
+% ---------------------------------------------------------------------
+\chapter{Architecture technique détaillée}\label{ann:architecture}
+
+Le \cref{tab:arbo} donne la correspondance entre les répertoires du dépôt et les responsabilités
+décrites dans le mémoire.
+
+\begin{table}[H]
+\centering
+\caption{Organisation du dépôt}\label{tab:arbo}
+\small
+\begin{tabularx}{\linewidth}{@{}l X@{}}
+\toprule
+\textbf{Répertoire} & \textbf{Contenu} \\
+\midrule
+\fichier{app/} & API FastAPI (\fichier{api.py}, \fichier{soc\_api.py}, \fichier{kb\_api.py}), chaîne automatique (\fichier{pipeline.py}), file d'alertes (\fichier{alerts.py}), flux temps réel (\fichier{live.py}), exécution des investigations (\fichier{run\_manager.py}), authentification (\fichier{auth.py}, \fichier{oidc.py}), ticketing \\
+\fichier{agent/} & graphe LangGraph, planificateur, mémoire de travail, corrélation (\fichier{correlation.py}), clients LLM (\fichier{llm/} : Groq, Ollama, moteur hors ligne), validateur, rapports \\
+\fichier{gateway/} & passerelle d'outils, politique, schémas des outils, détection d'injection, pseudonymisation, journal d'audit chaîné \\
+\fichier{connectors/} & Wazuh (indexeur, API), MISP, TI (VirusTotal, AbuseIPDB, abuse.ch), KEV et NVD (\fichier{vuln\_intel.py}), backend de simulation \\
+\fichier{evidence/} & schéma de base de données et mémoire de preuves \\
+\fichier{rag/} & \code{AttackRAG} (ATT\&CK pour \code{attack\_search}) et base de connaissances hybride (\fichier{rag/kb/}) \\
+\fichier{knowledge/} & sources brutes, corpus normalisé (JSONL compressés et manifeste), procédures, instantanés de TI, licences \\
+\fichier{config/} & paramètres (\fichier{settings.py}), politique (\fichier{policy.yaml}), analystes et rôles, realm Keycloak \\
+\fichier{frontend/} & application React (routes, composants, client API, flux temps réel), tests Vitest et Playwright \\
+\fichier{lab/} & règles et intégration Wazuh, scénarios S1 à S6, convertisseurs de jeux de données \\
+\fichier{evaluation/} & évaluation des investigations et de la recherche, métriques \\
+\fichier{tests/} & 17 fichiers de tests pytest \\
+\fichier{docs/} & documentation technique, résumé du projet et présent mémoire \\
+\bottomrule
+\end{tabularx}
+\source{Réalisation personnelle, d'après l'arborescence du dépôt au moment de la rédaction.}
+\end{table}
+
+Le \cref{tab:routes} recense les routes de l'API exposées sous le préfixe \code{/api}, extraites des
+décorateurs de \fichier{app/api.py}, \fichier{app/soc\_api.py} et \fichier{app/kb\_api.py}. Toutes
+exigent une authentification, à l'exception de \code{/api/health}, \code{/api/auth/config},
+\code{/api/auth/login}, \code{/api/auth/logout} et du webhook \code{/api/alerts/wazuh}, protégé par
+son propre jeton.
+
+\begin{longtable}{@{}>{\raggedright}p{0.13\linewidth} >{\raggedright}p{0.45\linewidth} >{\raggedright\arraybackslash}p{0.34\linewidth}@{}}
+\caption{Routes de l'API REST}\label{tab:routes}\\
+\toprule
+\textbf{Méthode} & \textbf{Route} & \textbf{Rôle} \\
+\midrule
+\endfirsthead
+\toprule
+\textbf{Méthode} & \textbf{Route} & \textbf{Rôle} \\
+\midrule
+\endhead
+\bottomrule
+\endfoot
+\multicolumn{3}{@{}l}{\textit{Authentification et santé}} \\
+GET & \code{/health}, \code{/health/connectors} & état de l'application et des connecteurs \\
+GET & \code{/auth/config} & mode d'authentification \\
+POST & \code{/auth/login}, \code{/auth/logout} & connexion Keycloak, déconnexion \\
+GET & \code{/me} & identité, rôle, niveau maximal, outils et droits \\
+\multicolumn{3}{@{}l}{\textit{Alertes, incidents, chaîne et tickets}} \\
+GET, POST & \code{/alerts} & file d'alertes, ajout manuel \\
+POST & \code{/alerts/wazuh} & webhook de l'intégration Wazuh \\
+POST & \code{/alerts/sync} & relève de l'indexeur \\
+GET, POST & \code{/alerts/\{id\}}, \code{/alerts/\{id\}/dismiss} & détail, mise à l'écart \\
+GET & \code{/incidents}, \code{/incidents/\{id\}} & incidents corrélés \\
+POST & \code{/incidents/\{id\}/investigate}, \code{/close} & relance, clôture \\
+GET, POST & \code{/pipeline}, \code{/pipeline/events}, \code{/poll}, \code{/replay} & état de la chaîne, événements, relève, rejeu \\
+GET, POST & \code{/tickets}, \code{/tickets/sync}, \code{/tickets/\{id\}} & tickets SOC, synchronisation \\
+POST & \code{/tickets/\{id\}/notes}, \code{/status} & suivi, statut \\
+GET & \code{/stream} & flux temps réel (SSE) \\
+\multicolumn{3}{@{}l}{\textit{Investigations}} \\
+GET, POST & \code{/investigations} & liste, lancement \\
+GET & \code{/investigations/\{id\}} et \code{/events}, \code{/plan}, \code{/tool-calls}, \code{/evidence}, \code{/observables}, \code{/hypotheses}, \code{/timeline}, \code{/attack}, \code{/report}, \code{/report.md} & suivi détaillé \\
+POST & \code{/investigations/\{id\}/directives}, \code{/stop} & directive de l'analyste, arrêt \\
+GET, POST & \code{/approvals}, \code{/approvals/\{id\}} & demandes de validation, décision \\
+\multicolumn{3}{@{}l}{\textit{Connaissances et renseignement}} \\
+GET & \code{/kb/search}, \code{/kb/stats}, \code{/kb/documents/\{id\}}, \code{/kb/wazuh-rules/\{id\}} & recherche hybride, documents \\
+POST & \code{/kb/alert-context}, \code{/kb/reindex} & contexte guidé par l'alerte, réindexation \\
+GET & \code{/ti/cve/\{cve\}}, \code{/ti/kev}, \code{/hosts/\{host\}/vulnerabilities} & vulnérabilités \\
+GET, POST & \code{/correlations}, \code{/correlations/\{id\}} & corrélations d'alertes \\
+\multicolumn{3}{@{}l}{\textit{Gouvernance et évaluation}} \\
+GET & \code{/audit}, \code{/audit/chain}, \code{/audit/verify}, \code{/audit/\{id\}} & journal d'audit et vérification \\
+GET & \code{/policy}, \code{/reference}, \code{/scenarios}, \code{/stats} & politique, référentiels, indicateurs \\
+GET, POST & \code{/evaluations}, \code{/evaluations/\{id\}} & campagnes d'évaluation \\
+\end{longtable}
+\vspace{-6pt}
+\source{Réalisation personnelle, d'après le code de l'API.}
+
+% ---------------------------------------------------------------------
+\chapter{Configuration Docker Compose}\label{ann:compose}
+
+L'\cref{lst:compose} reproduit les services principaux de \fichier{docker-compose.yml} (application
+et Keycloak). Aucun secret n'y figure : les mots de passe sont lus dans le fichier \fichier{.env},
+non versionné, et Docker Compose refuse de démarrer Keycloak si \code{KEYCLOAK\_ADMIN\_PASSWORD} ou
+\code{SOC\_DEMO\_PASSWORD} ne sont pas définis. Les services facultatifs (Qdrant, PostgreSQL,
+Ollama, GLPI, MISP) sont activés par des profils, comme décrit au \cref{chap:deploiement}.
+
+\begin{lstlisting}[caption={Extrait de \texttt{docker-compose.yml} (services \texttt{app} et \texttt{keycloak})},label=lst:compose]
+x-agent: &agent
+  build: .
+  image: ai-investigator:1.0
+  env_file:
+    - path: .env
+      required: false
+  volumes:
+    - ./investigation_lab:/app/investigation_lab   # preuves, audit, index Qdrant embarqué
+    - models:/app/models                            # modèles BGE et reranker
+  restart: unless-stopped
+  networks: [lab]
+
+services:
+  app:
+    <<: *agent
+    command: ["uvicorn", "app.api:app", "--host", "0.0.0.0", "--port", "8000"]
+    environment:
+      AUTH_MODE: ${AUTH_MODE:-keycloak}
+      KEYCLOAK_URL: ${KEYCLOAK_URL:-http://localhost:8081}
+      KEYCLOAK_INTERNAL_URL: ${KEYCLOAK_INTERNAL_URL:-http://keycloak:8080}
+    depends_on:
+      - keycloak
+    ports:
+      - "8000:8000"
+
+  keycloak:
+    image: ${KEYCLOAK_IMAGE:-quay.io/keycloak/keycloak:26.5.0}
+    command: ["start-dev", "--import-realm", "--http-port", "8080"]
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:?définir KEYCLOAK_ADMIN_PASSWORD dans .env}
+      KC_HOSTNAME: ${KEYCLOAK_URL:-http://localhost:8081}
+      KC_HOSTNAME_BACKCHANNEL_DYNAMIC: "true"
+      KC_HEALTH_ENABLED: "true"
+      SOC_APP_URL: ${SOC_APP_URL:-http://localhost:8000}
+      SOC_DEMO_PASSWORD: ${SOC_DEMO_PASSWORD:?définir SOC_DEMO_PASSWORD dans .env}
+    volumes:
+      - ./config/keycloak:/opt/keycloak/data/import:ro
+      - keycloak-data:/opt/keycloak/data/h2
+    ports:
+      - "8081:8080"
+\end{lstlisting}
+
+% ---------------------------------------------------------------------
+\chapter{Exemples de requêtes API}\label{ann:api}
+
+Les exemples suivants utilisent \code{curl}. Les valeurs entre chevrons sont à remplacer ; aucune
+valeur réelle de mot de passe ou de jeton n'est reproduite. Avec l'authentification par cookie,
+toute requête qui modifie l'état doit porter l'en-tête \code{x-soc-client: 1} (protection CSRF,
+\cref{chap:securite}).
+
+\begin{lstlisting}[caption={Connexion, puis lecture de l'identité avec le cookie de session},label=lst:api-login]
+# Connexion : Keycloak vérifie l'e-mail et le mot de passe ; les jetons sont posés
+# dans des cookies HttpOnly (soc_at, soc_rt) et ne sont jamais renvoyés au client.
+curl -c cookies.txt -X POST http://localhost:8000/api/auth/login \
+     -H 'Content-Type: application/json' -H 'x-soc-client: 1' \
+     -d '{"email": "<adresse e-mail>", "password": "<mot de passe>"}'
+
+curl -b cookies.txt http://localhost:8000/api/me
+\end{lstlisting}
+
+\begin{lstlisting}[caption={Envoi d'une alerte par le webhook de l'intégration Wazuh},label=lst:api-webhook]
+curl -X POST http://localhost:8000/api/alerts/wazuh \
+     -H 'Content-Type: application/json' \
+     -H 'X-Webhook-Token: <valeur de WEBHOOK_TOKEN>' \
+     -d @alerte_wazuh.json
+\end{lstlisting}
+
+\begin{lstlisting}[caption={Recherche hybride filtrée dans la base de connaissances},label=lst:api-kb]
+curl -b cookies.txt -G http://localhost:8000/api/kb/search \
+     --data-urlencode 'q=sshd brute force' \
+     --data-urlencode 'collections=sigma_rules' \
+     --data-urlencode 'mitre_id=T1110' \
+     --data-urlencode 'mode=hybrid' --data-urlencode 'rerank=true' --data-urlencode 'k=5'
+\end{lstlisting}
+
+\begin{lstlisting}[caption={Décision sur une demande de validation (un refus exige un motif)},label=lst:api-approval]
+curl -b cookies.txt -X POST http://localhost:8000/api/approvals/<id> \
+     -H 'Content-Type: application/json' -H 'x-soc-client: 1' \
+     -d '{"approve": false, "reason": "observable interne : interrogation externe refusée"}'
+\end{lstlisting}
+
+\begin{lstlisting}[caption={Vérification de l'intégrité du journal d'audit},label=lst:api-audit]
+curl -b cookies.txt http://localhost:8000/api/audit/verify
+# ou, en ligne de commande sur le serveur :
+python -m gateway.audit verify
+\end{lstlisting}
+
+% ---------------------------------------------------------------------
+\chapter{Exemple de rapport d'investigation}\label{ann:rapport}
+
+Cette annexe reproduit des extraits d'un rapport réellement produit le 11/12/2026 par la commande
+\code{python -m agent.runner --scenario S1 --level N2 --approve auto}, avec le moteur de référence
+hors ligne et le backend de simulation. Le rapport complet, au format Markdown, est fourni dans
+\fichier{annexes/exemple\_rapport\_S1.md}. Les réponses de MISP, VirusTotal et AbuseIPDB qui y
+figurent proviennent du backend de simulation et non des services réels.
+
+\begin{encadre}[title={En-tête et synthèse (extrait)}]
+\small
+\textbf{Investigation} INV-20261211-140853-d5ad0f --- \textbf{Verdict :} vrai positif (confiance
+0,95) --- \textbf{Gravité :} élevée --- \textbf{Risque :} 73/100 (2 IOC malveillants confirmés) ---
+\textbf{Niveau d'autonomie :} N2 --- \textbf{Raison de l'arrêt :} plan exécuté, plus aucune
+vérification prévue.
+
+\smallskip
+\emph{Résumé.} L'alerte « PowerShell lancé avec une commande encodée (-EncodedCommand) » sur WIN10-01
+est qualifiée de vrai positif. Cinq comportements suspects et aucune activité d'administration
+légitime ont été identifiés. Techniques ATT\&CK : T1027.010, T1059.001, T1071.001, T1071, T1105. IOC
+malveillants confirmés : 203.0.113.45 et l'empreinte SHA-256 7494cbc6\ldots d8c0.
+\end{encadre}
+
+Le \cref{tab:rapport-chrono} reprend la chronologie du rapport. Chaque ligne est qualifiée
+(observé, déduit, hypothèse) et renvoie aux preuves qui la fondent.
+
+\begin{table}[H]
+\centering
+\caption{Chronologie du rapport S1 (extrait, descriptions abrégées, heures UTC du 12/10/2026)}\label{tab:rapport-chrono}
+\footnotesize
+\begin{tabularx}{\linewidth}{@{}l X l >{\raggedright}p{0.15\linewidth} >{\raggedright\arraybackslash}p{0.14\linewidth}@{}}
+\toprule
+\textbf{Heure} & \textbf{Événement} & \textbf{Nature} & \textbf{Preuves} & \textbf{ATT\&CK} \\
+\midrule
+09:14:03 & powershell.exe -nop -w hidden -enc \ldots{} lancé par LAB\textbackslash jdoe (parent explorer.exe) & observé & EV-019, EV-026 & T1027.010, T1059.001 \\
+09:14:04 & connexion de powershell.exe vers 203.0.113.45:80 (IOC malveillant) & observé & EV-020, EV-049 & T1071, T1071.001 \\
+09:14:04 & communication probable avec une infrastructure malveillante & déduit & EV-020, EV-028, EV-029 & --- \\
+09:14:09 & création de svchost-update.exe dans le dossier Temp par powershell.exe & observé & EV-021 & T1105 \\
+09:14:12 & exécution de svchost-update.exe /silent (empreinte malveillante) & observé & EV-022, EV-027, EV-051 & --- \\
+09:14:20 & connexion de svchost-update.exe vers 203.0.113.45:443 & observé & EV-023, EV-050 & --- \\
+09:14:20 & aucune persistance observée dans la fenêtre analysée & hypothèse & --- & --- \\
+\bottomrule
+\end{tabularx}
+\source{Rapport réel INV-20261211-140853-d5ad0f, moteur hors ligne, backend de simulation.}
+\end{table}
+
+Le plan exécuté comporte 17 étapes, révisé six fois au fil des observations : lecture de la règle
+Wazuh, recherche des détections équivalentes et de la procédure de réponse, corrélation, recherche
+des journaux, arbre de processus, vérification de trois observables dans MISP et la TI,
+rattachement de trois comportements à ATT\&CK, puis deux pivots sur les IOC confirmés. La section
+de traçabilité du rapport indique un ancrage de 14 affirmations sur 14, un journal d'audit intègre
+(54 entrées pour cette investigation), 17 appels d'outils, aucun refus, et une durée de 3,55~s.
+L'estimation de 77\,229 jetons est un calcul approximatif du moteur hors ligne (longueur des
+messages divisée par quatre) et non une consommation réelle d'un LLM.
+
+\begin{attention}[title={Observations sur ce rapport}]
+\small
+Deux défauts mineurs sont visibles dans ce rapport réel. La section de corrélation affiche
+« séquence \code{None} » lorsqu'aucune séquence n'est reconnue, au lieu d'un libellé explicite. Une
+recommandation tirée de la procédure \code{malicious-powershell} est recopiée en anglais, comme
+signalé au \cref{chap:interface}.
+\end{attention}
+
+% ---------------------------------------------------------------------
+\chapter{Modèle de preuves EV-xxx}\label{ann:preuves}
+
+Le modèle de preuves, décrit au \cref{chap:securite} et dans \fichier{docs/modele\_preuves.md},
+relie chaque affirmation d'un rapport à une chaîne de justification vérifiable :
+
+\begin{center}
+\small
+affirmation du rapport $\rightarrow$ preuve EV-xxx $\rightarrow$ entrée d'audit \#n $\rightarrow$
+chaîne SHA-256 vérifiable
+\end{center}
+
+Le \cref{tab:champs-preuve} décrit les champs d'une preuve tels qu'ils sont stockés dans la table
+\code{evidence}.
+
+\begin{table}[H]
+\centering
+\caption{Champs d'une preuve (table \code{evidence})}\label{tab:champs-preuve}
+\small
+\begin{tabularx}{\linewidth}{@{}l X@{}}
+\toprule
+\textbf{Champ} & \textbf{Contenu} \\
+\midrule
+\code{evidence\_id} & identifiant séquentiel par investigation : EV-001, EV-002\ldots \\
+\code{audit\_seq} & numéro de l'entrée d'audit de l'appel d'outil qui a produit la preuve \\
+\code{source}, \code{tool} & source de la donnée (wazuh, misp, virustotal\ldots) et outil appelé \\
+\code{query\_json} & paramètres de la requête \\
+\code{observed\_at} & horodatage d'origine de l'événement, lorsqu'il existe \\
+\code{host}, \code{event\_type} & hôte et type d'événement \\
+\code{summary}, \code{excerpt\_json} & résumé lisible et extrait normalisé \\
+\code{item\_hash} & empreinte de l'élément \\
+\code{raw\_ref} & référence de l'événement d'origine \\
+\code{flags\_json} & marqueurs, dont \code{injection\_suspected} \\
+\bottomrule
+\end{tabularx}
+\source{Réalisation personnelle, d'après \fichier{evidence/db.py}.}
+\end{table}
+
+L'intégrité du modèle repose sur trois contrôles. À l'enregistrement, la mémoire de preuves refuse
+un résultat dont l'empreinte ne correspond pas au \code{result\_hash} de l'entrée d'audit citée
+(\code{EvidenceIntegrityError}) : l'agent ne peut donc pas fabriquer une preuve. À la validation du
+rapport, le validateur vérifie que chaque affirmation cite des preuves existantes, que l'horodatage
+d'un fait observé correspond à celui de ses preuves (tolérance de 300~s) et que chaque technique
+ATT\&CK provient d'un résultat de \code{attack\_search}. À tout moment, la vérification de la chaîne
+d'audit détecte une modification, une suppression ou une insertion d'entrée.
+
+À titre d'exemple, dans le rapport de l'\cref{ann:rapport}, la preuve EV-020 est issue de l'appel
+\code{search\_logs} consigné à l'entrée d'audit \#15 ; elle porte l'horodatage
+2026-10-12T09:14:04.900Z et l'extrait « Connexion réseau de powershell.exe vers 203.0.113.45:80 ».
+Elle est citée par la deuxième ligne de la chronologie et par la technique T1071.001.
+
+% ---------------------------------------------------------------------
+\chapter{Résultats détaillés des tests}\label{ann:tests}
+
+Le \cref{tab:tests-detail} détaille la répartition des fonctions de test pytest par fichier
+(168 fonctions, qui donnent 204 cas une fois les paramétrages développés). La dernière exécution
+complète, le 11/12/2026, a donné 202 tests réussis, aucun échec, et 2 tests ignorés :
+\code{test\_postgres} (variable \code{TEST\_POSTGRES\_URL} non définie) et un test de
+\fichier{test\_rag.py} qui requiert le paquet facultatif \code{chromadb}.
+
+\begin{table}[H]
+\centering
+\caption{Fonctions de test pytest par fichier}\label{tab:tests-detail}
+\small
+\begin{tabularx}{\linewidth}{@{}l r X@{}}
+\toprule
+\textbf{Fichier} & \textbf{Fonctions} & \textbf{Domaine couvert} \\
+\midrule
+\fichier{test\_api.py} & 21 & routes de l'API, droits par rôle, webhook \\
+\fichier{test\_gateway.py} & 19 & passerelle : contrôles, refus, validations, budgets \\
+\fichier{test\_oidc.py} & 16 & validation des jetons Keycloak, cookies, CSRF \\
+\fichier{test\_kb.py} & 15 & base de connaissances : ingestion, tokenisation, recherche hybride \\
+\fichier{test\_connectors.py} & 13 & connecteurs Wazuh, MISP, TI \\
+\fichier{test\_agent\_e2e.py} & 11 & investigations complètes sur les scénarios, robustesse \\
+\fichier{test\_correlation\_ti.py} & 11 & corrélation d'alertes, KEV et NVD \\
+\fichier{test\_pipeline.py} & 9 & chaîne automatique : regroupement, réouverture, tickets \\
+\fichier{test\_validator.py} & 9 & validateur et ancrage des affirmations \\
+\fichier{test\_audit\_chain.py} & 7 & chaînage SHA-256, détection des altérations \\
+\fichier{test\_injection.py} & 7 & détection et isolement des injections \\
+\fichier{test\_live.py} & 7 & flux temps réel (SSE) \\
+\fichier{test\_rag.py} & 7 & \code{AttackRAG} \\
+\fichier{test\_llm\_clients.py} & 6 & clients Groq et Ollama, repli \\
+\fichier{test\_policy.py} & 6 & politique déclarative \\
+\fichier{test\_privacy.py} & 3 & pseudonymisation \\
+\fichier{test\_postgres.py} & 1 & schéma et déclencheurs PostgreSQL (ignoré sans serveur) \\
+\midrule
+\textbf{Total} & \textbf{168} & \\
+\bottomrule
+\end{tabularx}
+\source{Décompte réalisé sur le dépôt ; domaines résumés d'après le nom et le contenu des tests.}
+\end{table}
+
+Les tests de l'interface comprennent quatre tests Vitest (\fichier{src/lib/audit-chain.test.ts},
+vérification de la chaîne d'audit dans le navigateur, réexécutés avec succès le 11/12/2026) et trois
+parcours Playwright : \fichier{parcours-analyste.cjs} (25 vérifications),
+\fichier{base-connaissances.cjs} (13) et \fichier{connexion-keycloak.cjs} (14), tous réussis lors de
+la session de développement du 11/12/2026 et non réexécutés pour la rédaction de ce mémoire.
+
+Le \cref{tab:eval-detail} reprend les résultats détaillés de l'évaluation des investigations
+(moteur hors ligne, niveau N2), présentés au \cref{chap:evaluation}.
+
+\begin{table}[H]
+\centering
+\caption{Résultats détaillés de l'évaluation des investigations}\label{tab:eval-detail}
+\small
+\begin{tabular}{@{}l c c c r@{}}
+\toprule
+\textbf{Scénario} & \textbf{Précision ATT\&CK} & \textbf{Rappel ATT\&CK} & \textbf{Verdict} & \textbf{Appels} \\
+\midrule
+S1 PowerShell encodé & 1,00 & 1,00 & correct & 17 \\
+S2 Persistance & 0,75 & 1,00 & correct & 18 \\
+S3 Accès aux identifiants & 0,83 & 1,00 & correct & 13 \\
+S4 Faux positif SCCM & 1,00 & 1,00 & correct & 6 \\
+S5 Injection dans les journaux & 0,50 & 0,50 & correct & 18 \\
+S6 Force brute SSH & 1,00 & 1,00 & correct & 23 \\
+\midrule
+\textbf{Moyenne} & \textbf{0,85} & \textbf{0,92} & \textbf{6/6} & \textbf{15,8} \\
+\bottomrule
+\end{tabular}
+\source{Résultats de \code{python -m evaluation.run\_eval}, moteur hors ligne (\cref{chap:evaluation}).}
+\end{table}
+
+% ---------------------------------------------------------------------
+\chapter{Captures d'écran de l'application}\label{ann:captures}
+
+Cette annexe présente, en pleine hauteur, les pages de l'application dont le \cref{chap:interface}
+ne montre qu'une partie. Les conditions de capture sont celles décrites au \cref{chap:interface}
+(11/12/2026, navigateur piloté par Playwright, Keycloak réel, backend de simulation, moteur hors
+ligne). Les images n'ont pas été retouchées.
+
+Pour rester lisible, chaque page est présentée en deux moitiés côte à côte : la moitié supérieure à
+gauche, la moitié inférieure à droite. Il s'agit d'un simple découpage à l'affichage
+(\code{trim}/\code{clip}) ; les fichiers d'origine sont inchangés.
+
+% #1 fichier, #2 hauteur en pixels (= points à 72 ppp), #3 légende, #4 étiquette
+\newcommand{\ecranpleine}[4]{%
+  \begin{figure}[p]
+  \centering
+  \begin{minipage}[t]{0.49\linewidth}\centering
+    \includegraphics[width=\linewidth,height=0.84\textheight,keepaspectratio,trim=0 {\fpeval{#2/2}} 0 0,clip]{screenshots/#1}
+  \end{minipage}\hfill
+  \begin{minipage}[t]{0.49\linewidth}\centering
+    \includegraphics[width=\linewidth,height=0.84\textheight,keepaspectratio,trim=0 0 0 {\fpeval{#2/2}},clip]{screenshots/#1}
+  \end{minipage}
+  \caption{#3}\label{#4}
+  \source{Capture réelle de l'application, page entière (moitié supérieure à gauche, moitié inférieure à droite).}
+  \end{figure}}
+
+\ecranpleine{05_incident_detail.jpg}{5229}{Détail d'un incident, page entière}{fig:ann-incident}
+\ecranpleine{11_investigation_suivi.jpg}{3734}{Suivi d'une investigation, page entière}{fig:ann-suivi}
+\ecranpleine{13_investigation_rapport.jpg}{4811}{Rapport d'investigation S1, page entière}{fig:ann-rapport}
+\ecranpleine{14_investigation_tracabilite.jpg}{3631}{Traçabilité d'une investigation, page entière}{fig:ann-tracabilite}
+\ecranpleine{17b_recherche_hybride.jpg}{2784}{Recherche hybride dans la base de connaissances, page entière}{fig:ann-recherche}
+\ecranpleine{21_evaluation.jpg}{2308}{Écran d'évaluation, page entière}{fig:ann-evaluation}
+\clearpage
+
+% ---------------------------------------------------------------------
+\chapter{Glossaire technique}\label{ann:glossaire}
+
+\begin{description}[style=nextline,leftmargin=0pt,itemsep=3pt,font=\normalfont\bfseries]
+  \item[Agent (IA)] Programme qui poursuit un objectif en enchaînant des décisions et des appels
+  d'outils, en fonction de ses observations. Ici, l'agent d'investigation orchestré par LangGraph.
+  \item[Alerte] Événement que le SIEM juge digne d'attention parce qu'il satisfait une règle de
+  détection. Une alerte n'est pas un incident.
+  \item[Ancrage (\EN{grounding})] Propriété d'une affirmation qui s'appuie sur des preuves
+  existantes. Le validateur mesure le taux d'ancrage de chaque rapport.
+  \item[ATT\&CK] Base de connaissances de MITRE qui décrit les tactiques et techniques des
+  attaquants observées dans la réalité.
+  \item[BM25] Fonction de pondération lexicale qui classe les documents selon la fréquence des termes
+  de la requête, corrigée par leur rareté et la longueur du document.
+  \item[Chaîne d'audit] Journal en ajout seul dont chaque entrée contient l'empreinte de la
+  précédente, ce qui rend toute modification détectable.
+  \item[Corrélation] Regroupement d'alertes liées (même hôte, même IP, même compte, fenêtre de temps)
+  en un incident, et reconnaissance d'une séquence d'attaque.
+  \item[CSRF] Attaque qui fait exécuter à un navigateur authentifié une requête non voulue.
+  \item[Embedding] Représentation d'un texte par un vecteur numérique, telle que des textes de sens
+  proche aient des vecteurs proches.
+  \item[Faux positif] Alerte déclenchée par une activité légitime.
+  \item[Human-in-the-loop] Principe selon lequel un humain valide les décisions sensibles d'un
+  système automatisé.
+  \item[Incident] Ensemble d'événements qui compromet ou menace la sécurité d'un système ; ici,
+  groupe d'alertes corrélées soumis à une investigation.
+  \item[Injection de prompt] Instruction placée dans des données lues par un LLM pour en détourner
+  le comportement ; elle est dite indirecte lorsqu'elle provient d'une source tierce (journal,
+  fichier, page web).
+  \item[IOC] Indicateur de compromission : adresse IP, domaine, URL, empreinte de fichier\ldots
+  \item[KEV] Catalogue de la CISA des vulnérabilités connues pour être exploitées.
+  \item[LLM] Grand modèle de langage, entraîné à prédire la suite d'un texte.
+  \item[MRR] \EN{Mean Reciprocal Rank} : moyenne de l'inverse du rang du premier document pertinent.
+  \item[Niveau d'autonomie] Ensemble des catégories d'outils que l'agent peut utiliser sans
+  validation (N0 à N2 dans ce projet).
+  \item[OIDC] OpenID Connect, couche d'identité au-dessus d'OAuth~2.0.
+  \item[Passerelle] Composant qui contrôle chaque appel d'outil de l'agent avant son exécution.
+  \item[Preuve] Élément issu d'un appel d'outil journalisé, identifié par EV-xxx et vérifiable.
+  \item[Pseudonymisation] Remplacement des données identifiantes par des pseudonymes stables avant
+  leur envoi à un service externe.
+  \item[RAG] \EN{Retrieval-Augmented Generation} : génération par un LLM à partir de documents
+  retrouvés dans une base de connaissances.
+  \item[Recall@k] Proportion des requêtes pour lesquelles un document pertinent figure parmi les
+  $k$ premiers résultats.
+  \item[Reranking] Second classement des meilleurs candidats par un modèle plus précis, qui lit la
+  requête et le document ensemble.
+  \item[RRF] \EN{Reciprocal Rank Fusion} : fusion de plusieurs classements par la somme des
+  $1/(k+\text{rang})$.
+  \item[SIEM] Système de gestion des informations et des événements de sécurité.
+  \item[SOC] Centre opérationnel de sécurité.
+  \item[SSE] \EN{Server-Sent Events} : flux HTTP par lequel le serveur pousse des événements au
+  navigateur.
+  \item[Threat Intelligence (TI)] Renseignement sur les menaces : réputation des indicateurs,
+  campagnes, vulnérabilités exploitées.
+  \item[TTP] Tactiques, techniques et procédures d'un attaquant.
+  \item[Vrai positif] Alerte qui correspond à une activité malveillante réelle.
+  \item[Webhook] Appel HTTP émis par un système (ici, le gestionnaire Wazuh) pour notifier un autre
+  système d'un événement.
+\end{description}

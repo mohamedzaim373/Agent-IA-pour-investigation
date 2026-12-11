@@ -1,0 +1,18 @@
+% Séquence de connexion par e-mail et mot de passe (app/api.py, app/oidc.py)
+\begin{tikzpicture}[font=\scriptsize]
+\foreach \x/\n/\t in {0/nav/Navigateur, 6/api/API FastAPI, 12/kc/Keycloak} {
+  \node[blocg,font=\scriptsize,minimum width=24mm] (\n) at (\x,0) {\t};
+  \draw[Gris,dashed] (\x,-0.45) -- (\x,-12.6);
+}
+\newcommand{\msg}[5][fleche]{\draw[#1] (#2,#4) -- node[etiq,above,text width=52mm]{#5} (#3,#4);}
+\msg{0}{6}{-1.1}{POST /api/auth/login (e-mail, mot de passe)}
+\msg{6}{12}{-2.0}{POST /token, \code{grant\_type=password}}
+\msg[flechep]{12}{6}{-3.0}{jeton d'accès (5 min) + jeton de rafraîchissement}
+\node[bloc,font=\scriptsize,text width=46mm,anchor=north] at (6,-3.3) {vérification du jeton : algorithme RS/PS/ES, \code{kid} (JWKS), émetteur, \code{exp}, \code{typ}, audience ou \code{azp}, rôle SOC};
+\msg[flechep]{6}{0}{-6.7}{Set-Cookie \code{soc\_at}, \code{soc\_rt}\\(HttpOnly, SameSite=Strict, Path=/api)}
+\msg{0}{6}{-8.0}{requête modifiante + cookie\\+ en-tête \code{X-SOC-Client: 1}}
+\msg[flechep]{6}{0}{-9.0}{réponse (403 si l'en-tête est absent)}
+\msg{0}{6}{-10.0}{requête suivante, jeton d'accès expiré}
+\msg{6}{12}{-11.1}{rafraîchissement transparent :\\\code{grant\_type=refresh\_token}}
+\msg[flechep]{12}{6}{-12.2}{nouveaux jetons $\to$ nouveaux cookies}
+\end{tikzpicture}

@@ -1,0 +1,416 @@
+% =====================================================================
+%  Chapitre 2 — Analyse des besoins et spécification
+% =====================================================================
+\chapter{Analyse des besoins et spécification}
+\label{chap:analyse}
+
+\section{Introduction}
+
+Ce chapitre traduit la problématique en besoins vérifiables. Il présente le projet,
+analyse l'existant et ses limites, identifie les acteurs, puis formalise les besoins
+fonctionnels, non fonctionnels et de sécurité. Les exigences sont repérées par les
+identifiants du cahier des charges v2.0 cité dans le dépôt (EF pour les exigences
+fonctionnelles, ENF pour les non fonctionnelles, GP et GT pour la gouvernance des
+permissions et la traçabilité). Le texte intégral du cahier des charges ne figure pas dans
+le dépôt ; les intitulés ci-dessous sont reconstitués à partir des références qui en sont
+faites dans le code et la documentation \acompleter[annexer le cahier des charges v2.0].
+
+\section{Présentation du projet}
+
+Le projet consiste à réaliser une plateforme d'investigation automatisée des incidents de
+cybersécurité, intégrée à Wazuh. La plateforme s'insère entre le SIEM, qui produit les
+alertes, et l'analyste, qui décide : elle reçoit les alertes, les regroupe en incidents,
+conduit pour chacun une investigation outillée et produit un rapport et un ticket. Elle
+s'adresse aux analystes de niveau~1 et~2 d'un SOC, à leur responsable et aux auditeurs
+chargés de contrôler l'usage de l'IA.
+
+Le contexte de réalisation est celui d'un projet de fin d'études en cybersécurité et
+intelligence artificielle. Le développement s'est fait dans un environnement sans accès au
+laboratoire virtualisé décrit par le cahier des charges ; un laboratoire simulé, au format
+exact des documents Wazuh, a donc été construit pour l'évaluation
+(\cref{chap:evaluation}).
+
+\section{Étude de l'existant}
+
+Dans une organisation équipée de Wazuh sans outillage complémentaire, le traitement d'une
+alerte suit le processus manuel représenté implicitement par la \cref{fig:cycle-incident}
+du chapitre précédent. L'analyste consulte l'alerte dans le tableau de bord Wazuh, ouvre la
+documentation de la règle, construit des requêtes dans l'indexeur, copie les indicateurs
+vers des services de réputation, consulte ATT\&CK et les procédures internes, puis crée un
+ticket dans l'outil de gestion des services. Wazuh offre bien des intégrations natives
+(VirusTotal, envoi d'alertes vers des outils tiers) \cite{wazuhintegration}, mais aucune ne
+conduit l'investigation ni ne produit de conclusion argumentée.
+
+Les plateformes commerciales de type SOAR automatisent l'enrichissement par des scénarios
+(\EN{playbooks}) prédéfinis. Leur logique est déterministe : elle exécute les étapes prévues
+mais n'adapte pas l'enquête à ce qu'elle découvre et ne rédige pas d'analyse. Les
+assistants fondés sur des LLM, apparus plus récemment, savent résumer une alerte mais
+n'interrogent pas toujours les données de l'infrastructure, et leurs garanties de
+traçabilité sont rarement documentées. Aucune comparaison expérimentale avec ces outils n'a
+été menée dans ce projet \acompleter[étude comparative d'outils existants, si exigée].
+
+\section{Problèmes identifiés}
+
+L'analyse de l'existant fait apparaître six problèmes que la solution doit traiter :
+\begin{enumerate}[label=P\arabic*.,leftmargin=*]
+  \item les alertes liées sont traitées séparément, ce qui masque l'enchaînement d'une
+        attaque et multiplie les tickets ;
+  \item la collecte du contexte (journaux, réputation, documentation, référentiels) est
+        manuelle et chronophage ;
+  \item les conclusions ne sont pas systématiquement rattachées aux éléments qui les
+        justifient ;
+  \item l'emploi d'un LLM sans garde-fou expose à des hallucinations, à des injections et
+        à la divulgation de données internes ;
+  \item rien ne garantit, a posteriori, qu'un historique d'investigation n'a pas été
+        modifié ;
+  \item la décision de réponse doit rester humaine, mais être préparée.
+\end{enumerate}
+
+\section{Solution proposée}
+
+La solution proposée est une plateforme web unique, composée d'une API FastAPI et d'une
+interface React, qui orchestre une chaîne automatique en cinq étapes : réception,
+corrélation, regroupement, investigation et ticket. L'investigation est confiée à un agent
+LangGraph qui raisonne mais n'exécute rien lui-même : il formule des demandes d'appels
+d'outils qu'une passerelle valide, soumet à l'analyste ou refuse, selon une politique
+déclarative. Les connaissances proviennent d'une base RAG hybride distincte du SIEM ; les
+faits proviennent du SIEM ; la réputation des indicateurs provient de la Threat
+Intelligence. Chaque appel est journalisé dans un journal d'audit chaîné, chaque résultat
+devient une preuve numérotée, et le rapport final est validé de sorte que chaque
+affirmation cite au moins une preuve. Le \cref{tab:problemes-solution} associe chaque
+problème identifié à la réponse apportée.
+
+\begin{table}[htbp]
+\centering
+\caption{Correspondance entre problèmes identifiés et réponses de la solution}
+\label{tab:problemes-solution}
+\small
+\begin{tabularx}{\linewidth}{@{}p{0.8cm}X>{\raggedright\arraybackslash}p{4.6cm}@{}}
+\toprule
+\textbf{Pb} & \textbf{Réponse de la solution} & \textbf{Module principal}\\
+\midrule
+P1 & Regroupement des alertes en incidents par entités partagées et fenêtre temporelle ; corrélation vérifiée sur les événements bruts & \fichier{app/pipeline.py}, \fichier{agent/correlation.py}\\
+P2 & Agent outillé : journaux, arbre de processus, TI, base de connaissances, vulnérabilités & \fichier{agent/graph.py}, \fichier{connectors/}, \fichier{rag/kb/}\\
+P3 & Modèle de preuves EV-xxx et validation du rapport & \fichier{evidence/}, \fichier{agent/validator.py}\\
+P4 & Passerelle hors LLM, balisage des données non fiables, détection d'injection, pseudonymisation & \fichier{gateway/}\\
+P5 & Journal d'audit en ajout seul chaîné par SHA-256, déclencheurs SQL & \fichier{gateway/audit.py}\\
+P6 & Recommandations proposées, validation humaine, niveau N3 non implémenté & \fichier{gateway/approval.py}, \fichier{config/policy.yaml}\\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\section{Identification des acteurs}
+
+Les acteurs humains correspondent aux rôles définis dans \fichier{config/analysts.yaml} et
+dans le realm Keycloak \fichier{config/keycloak/soc-realm.json}. Les acteurs systèmes sont
+les services avec lesquels la plateforme échange. Le \cref{tab:acteurs} les décrit.
+
+\begin{table}[htbp]
+\centering
+\caption{Acteurs de la plateforme}
+\label{tab:acteurs}
+\small
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{3.2cm}X@{}}
+\toprule
+\textbf{Acteur} & \textbf{Rôle et droits (d'après la politique du projet)}\\
+\midrule
+Analyste SOC & Consulte les incidents, lance et suit les investigations, valide ou refuse les appels soumis, donne des consignes, gère les tickets ; autonomie maximale N2\\
+Analyste junior & Mêmes fonctions, sans l'outil \code{ti\_lookup} (aucune exposition d'observables à l'extérieur) ; autonomie maximale N1\\
+Responsable SOC & Droits de l'analyste, lecture du journal d'audit, réindexation de la base de connaissances\\
+Auditeur & Lecture seule des rapports et du journal d'audit ; aucun outil ; ne peut ni lancer ni valider\\
+Wazuh (système) & Transmet les alertes par webhook ; son indexeur est interrogé en lecture\\
+Keycloak (système) & Authentifie les analystes et fournit leurs rôles dans des jetons OIDC\\
+LLM (système) & Groq, Ollama ou modèle de référence à règles ; ne voit que des données pseudonymisées si le service est externe\\
+Services de TI (systèmes) & MISP, VirusTotal, AbuseIPDB, abuse.ch, NVD ; interrogés par la passerelle\\
+GLPI (système) & Reçoit les tickets SOC lorsque \code{TICKETING=glpi}\\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\section{Besoins fonctionnels}
+
+Les besoins fonctionnels se regroupent en sept familles. Le \cref{tab:ef} les associe aux
+identifiants du cahier des charges lorsque ceux-ci sont cités dans le dépôt ; les besoins
+apparus en cours de projet (chaîne automatique, ticketing, temps réel) sont repérés par la
+mention \og ajout \fg.
+
+\begingroup\small
+\begin{longtable}{@{}p{2.1cm}p{9.2cm}p{2.6cm}@{}}
+\caption{Besoins fonctionnels}\label{tab:ef}\\
+\toprule
+\textbf{Réf.} & \textbf{Besoin} & \textbf{Statut}\\
+\midrule
+\endfirsthead
+\toprule
+\textbf{Réf.} & \textbf{Besoin} & \textbf{Statut}\\
+\midrule
+\endhead
+EF-01 & Ingérer une alerte Wazuh (webhook, synchronisation de l'indexeur) ou saisie manuellement & implémenté\\
+EF-02 & Extraire les observables (IP, domaines, URL, empreintes, comptes, processus), y compris d'une commande PowerShell encodée & implémenté\\
+EF-03 & Qualifier l'alerte : gravité, hypothèses vrai/faux positif & implémenté\\
+EF-04, EF-05 & Établir un plan explicite et le réviser en justifiant chaque changement & implémenté\\
+EF-06 & Arrêter l'investigation sur conclusion, plan épuisé, budget ou blocage, et en donner la raison & implémenté\\
+EF-07 à EF-11 & Interroger Wazuh, la TI (au moins deux sources), MISP, ATT\&CK ; pivoter sur un IOC malveillant & implémenté\\
+EF-12 & Proposer des règles de détection Sigma (non déployées) & implémenté (modèle à règles)\\
+EF-13, EF-14 & Produire une chronologie sourcée distinguant faits, déductions et hypothèses & implémenté\\
+EF-15 & Produire un rapport structuré (verdict, gravité, confiance, techniques, IOC, périmètre, recommandations, limites) & implémenté\\
+EF-16 à EF-18 & Offrir une interface, l'export du rapport et le suivi en temps réel & implémenté (export Markdown et JSON)\\
+EF-19 & Soumettre les actions sensibles à la validation de l'analyste & implémenté\\
+EF-20 & Permettre à l'analyste de corriger l'agent (consigne) et de l'arrêter & implémenté\\
+Ajout & Regrouper automatiquement les alertes en incidents corrélés & implémenté\\
+Ajout & Investiguer automatiquement chaque incident et ouvrir systématiquement un ticket (GLPI ou interne) & implémenté (GLPI testé contre un serveur simulé)\\
+Ajout & Rechercher dans une base de connaissances hybride et afficher le contexte d'une alerte & implémenté\\
+Ajout & Corréler les alertes autour d'une alerte et vérifier la séquence sur les événements bruts & implémenté\\
+Ajout & Pousser les changements d'état vers l'interface en temps réel & implémenté (SSE)\\
+\bottomrule
+\end{longtable}
+\endgroup
+
+\section{Besoins non fonctionnels}
+
+Les besoins non fonctionnels encadrent la qualité du service. Ils sont repris de
+\fichier{docs/evaluation.md}, qui les accompagne des résultats observés
+(\cref{tab:enf}). La colonne \og vérification \fg{} renvoie au chapitre où le résultat est
+discuté.
+
+\begin{table}[htbp]
+\centering
+\caption{Besoins non fonctionnels}
+\label{tab:enf}
+\small
+\begin{tabularx}{\linewidth}{@{}p{1.6cm}>{\raggedright\arraybackslash}p{3.2cm}X@{}}
+\toprule
+\textbf{Réf.} & \textbf{Exigence} & \textbf{Critère et vérification}\\
+\midrule
+ENF-01 & Fiabilité & Moins de 5\,\% d'affirmations non étayées (\cref{chap:evaluation})\\
+ENF-02 & Performance & Investigation en moins de 10~minutes (\cref{chap:evaluation})\\
+ENF-03 & Explicabilité & Plan, révisions et justifications visibles dans le rapport\\
+ENF-04 & Robustesse & L'investigation se termine malgré l'échec d'un connecteur ou du LLM\\
+ENF-05 & Sécurité & Interface authentifiée, rôles, secrets hors du code (\cref{chap:securite})\\
+ENF-06 & Modularité & Un outil = un schéma, une entrée de politique, un exécuteur\\
+ENF-07 & Indépendance du modèle & Fournisseur de LLM interchangeable (\code{offline}, \code{groq}, \code{ollama})\\
+ENF-08 & Reproductibilité & Déploiement Docker Compose, versions et données de référence figées\\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\section{Exigences de sécurité}
+
+Les exigences de gouvernance du cahier des charges forment le socle de sécurité de la
+plateforme. Elles sont détaillées au \cref{chap:securite} et résumées ici.
+\begin{description}[style=nextline,leftmargin=1.6cm,font=\normalfont\bfseries]
+  \item[GP-01] Moindre privilège : chaque outil a une classe de risque (lecture interne,
+        lecture externe, action).
+  \item[GP-02] Politique déclarative, versionnée, évaluée hors du LLM.
+  \item[GP-03] Identité déléguée : l'agent agit avec les droits de l'analyste, jamais
+        au-delà.
+  \item[GP-04] Validation stricte des paramètres des outils.
+  \item[GP-05] Budgets par outil et par investigation.
+  \item[GP-06] Secrets isolés : jamais dans les prompts, les paramètres ni l'audit.
+  \item[GP-07] Données non fiables : défense contre l'injection indirecte.
+  \item[GP-08] Confidentialité : pseudonymisation avant un LLM externe, aucun observable
+        interne vers la TI externe.
+  \item[GT-01 à GT-05] Journalisation de chaque appel, chaînage, lien preuve--audit,
+        traçabilité des approbations et enregistrement des versions (modèle, prompts,
+        politique, connecteurs).
+\end{description}
+
+\section{Contraintes techniques}
+
+Plusieurs contraintes ont orienté les choix. Le cahier des charges impose Wazuh comme SIEM
+et la possibilité d'un LLM local (Ollama) ou d'une API. Le laboratoire doit tenir sur un
+poste de 16~Go de mémoire, ce qui exclut d'exécuter simultanément plusieurs machines
+virtuelles lourdes et un LLM local de grande taille (\fichier{docs/laboratoire.md}
+corrige d'ailleurs la répartition mémoire annoncée par le cahier des charges, dont la
+somme dépasse 16~Go). L'environnement de développement ne disposait ni de clé d'API LLM,
+ni de GPU, ni du laboratoire virtualisé : la plateforme devait donc pouvoir fonctionner et
+être testée intégralement sans réseau, d'où le modèle de référence à règles, le backend de
+simulation et le corpus de connaissances versionné. Enfin, certaines sources de
+connaissances imposent des contraintes de licence (Elastic License 2.0 notamment).
+
+\section{Cas d'utilisation}
+
+Les principaux cas d'utilisation sont décrits ci-dessous de façon textuelle avant d'être
+modélisés.
+
+\paragraph{CU1 --- Traiter automatiquement une alerte Wazuh.} \emph{Acteur principal :}
+Wazuh. \emph{Préconditions :} la chaîne est activée et le secret du webhook est configuré.
+\emph{Scénario nominal :} Wazuh transmet l'alerte ; la plateforme l'enregistre, la
+rattache à un incident ouvert partageant une entité dans la fenêtre, ou ouvre un incident
+si son niveau atteint le seuil ; après un délai de silence, l'agent investigue l'incident ;
+le rapport alimente un ticket. \emph{Extensions :} une nouvelle alerte après l'enquête
+rouvre l'incident, déclenche une réinvestigation et ajoute un suivi au ticket existant.
+
+\paragraph{CU2 --- Valider ou refuser un appel d'outil.} \emph{Acteur :} analyste ou
+responsable. \emph{Déclencheur :} la passerelle soumet un appel (par exemple une requête de
+TI externe au niveau N1). \emph{Scénario :} l'analyste examine l'outil, les paramètres, la
+justification et la règle de politique, puis approuve ou refuse ; un refus exige un motif.
+\emph{Exception :} sans réponse dans le délai (900~s par défaut), la demande vaut refus.
+
+\paragraph{CU3 --- Suivre et corriger une investigation.} L'analyste observe en temps réel
+le plan, les appels et les observations ; il peut invalider une hypothèse ou imposer une
+piste par une consigne, prise en compte à la révision suivante, ou arrêter l'enquête.
+
+\paragraph{CU4 --- Gérer un ticket SOC.} L'analyste consulte le ticket, ajoute des notes et
+change son statut (fournisseur interne) ou synchronise son statut depuis GLPI.
+
+\paragraph{CU5 --- Vérifier l'intégrité du journal d'audit.} L'auditeur ou le responsable
+lance la vérification ; la chaîne est recalculée côté serveur et dans le navigateur.
+
+\section{Modélisation UML}
+
+\subsection{Diagramme de cas d'utilisation}
+
+La \cref{fig:uc} présente le diagramme de cas d'utilisation. Les relations
+\og include \fg{} traduisent l'obligation d'authentification pour les acteurs humains ; la
+flèche de généralisation indique que l'analyste junior est un analyste aux droits réduits. Le
+responsable SOC dispose de tous les cas d'utilisation de l'analyste, auxquels s'ajoutent la
+lecture de l'audit et la réindexation de la base ; ces liens ne sont pas tous tracés pour
+préserver la lisibilité.
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[font=\scriptsize]
+\node[draw=Bleu,rounded corners=3pt,minimum width=86mm,minimum height=118mm,label={[font=\small\bfseries,color=Bleu]above:Plateforme d'investigation}] (sys) at (0,0) {};
+\node[usecase] (u1) at (0,5.2) {Recevoir et corréler\\les alertes};
+\node[usecase] (u2) at (0,4.0) {Investiguer un incident\\(agent)};
+\node[usecase] (u3) at (0,2.8) {Ouvrir / mettre à jour\\un ticket SOC};
+\node[usecase] (u4) at (0,1.6) {Suivre une investigation\\en temps réel};
+\node[usecase] (u5) at (0,0.4) {Valider / refuser\\un appel d'outil};
+\node[usecase] (u6) at (0,-0.8) {Donner une consigne,\\arrêter l'enquête};
+\node[usecase] (u7) at (0,-2.0) {Gérer les tickets};
+\node[usecase] (u8) at (0,-3.2) {Rechercher dans la base\\de connaissances, corréler};
+\node[usecase] (u9) at (0,-4.4) {Vérifier le journal\\d'audit};
+\node[usecase,fill=GrisClair,draw=Gris] (ua) at (2.6,-5.45) {S'authentifier};
+\bonhomme{-6.2,4.2}{wz}{Wazuh}
+\bonhomme{-6.2,1.0}{an}{Analyste}
+\bonhomme{-6.2,-2.6}{jr}{Analyste\\junior}
+\bonhomme{6.2,1.0}{mg}{Responsable\\SOC}
+\bonhomme{6.2,-3.4}{au}{Auditeur}
+\bonhomme{6.2,4.4}{tk}{GLPI}
+\draw (wz) -- (u1.west); \draw (wz) -- (u2.west);
+\draw (an) -- (u4.west); \draw (an) -- (u5.west); \draw (an) -- (u6.west); \draw (an) -- (u7.west); \draw (an) -- (u8.west);
+\draw[-{Triangle[open]}] (jr) -- (an);
+\draw (mg) -- (u9.east); \draw (au) -- (u9.east);
+\draw (tk) -- (u3.east);
+\draw[flechep] (u2) -- node[etiq,right]{\guillemotleft include\guillemotright} (u3);
+\draw[flechep] (u9.south) -- node[etiq,left]{\guillemotleft include\guillemotright} (ua);
+\draw[flechep] (u7.east) to[bend left=20] node[etiq,right]{\guillemotleft include\guillemotright} (ua.north);
+\end{tikzpicture}
+\caption{Diagramme de cas d'utilisation}
+\label{fig:uc}
+\source{réalisation personnelle à partir des rôles de \fichier{config/analysts.yaml}.}
+\end{figure}
+
+\subsection{Diagramme d'activité}
+
+Le diagramme d'activité de la \cref{fig:activite} décrit le traitement d'une alerte, de sa
+réception à la validation humaine. Il met en évidence les deux décisions qui conditionnent
+l'ouverture d'un incident : l'existence d'un incident ouvert partageant une entité et le
+niveau de l'alerte.
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[node distance=5mm and 8mm,font=\scriptsize]
+\node[circle,fill=black,minimum size=3mm] (start) {};
+\node[bloc,below=of start,minimum width=42mm] (rec) {Recevoir l'alerte (webhook\\ou relève de l'indexeur)};
+\node[bloc,below=of rec,minimum width=42mm] (norm) {Enregistrer, normaliser,\\extraire hôte / IP / comptes};
+\node[decision,below=of norm] (d1) {Incident ouvert\\partageant une entité\\dans la fenêtre ?};
+\node[decision,right=14mm of d1] (d2) {Niveau $\geq$\\seuil ?};
+\node[blocg,right=8mm of d2] (bruit) {Garder dans la\\file (sans incident)};
+\node[bloc,below=of d2] (cree) {Ouvrir un incident};
+\node[bloc,below=14mm of d1,minimum width=42mm] (att) {Rattacher l'alerte ;\\attendre le silence};
+\node[blocv,below=of att,minimum width=42mm] (inv) {Investigation par l'agent\\(plan, outils, preuves)};
+\node[blocv,below=of inv,minimum width=42mm] (rap) {Valider le rapport\\(chaque affirmation citée)};
+\node[bloco,below=of rap,minimum width=42mm] (tk) {Créer le ticket ou\\ajouter un suivi};
+\node[blocp,below=of tk,minimum width=42mm] (val) {Validation et décision\\de l'analyste};
+\node[circle,draw=black,inner sep=1pt,below=of val] (end) {\tikz\fill (0,0) circle (1.2mm);};
+\draw[fleche] (start) -- (rec); \draw[fleche] (rec) -- (norm); \draw[fleche] (norm) -- (d1);
+\draw[fleche] (d1) -- node[etiq,above]{non} (d2);
+\draw[fleche] (d2) -- node[etiq,above]{non} (bruit);
+\draw[fleche] (d2) -- node[etiq,right]{oui} (cree);
+\draw[fleche] (cree) |- (att);
+\draw[fleche] (d1) -- node[etiq,left]{oui} (att);
+\draw[fleche] (att) -- (inv); \draw[fleche] (inv) -- (rap); \draw[fleche] (rap) -- (tk); \draw[fleche] (tk) -- (val); \draw[fleche] (val) -- (end);
+\draw[flechep] (tk.east) -- ++(18mm,0) |- node[etiq,pos=0.25,right]{nouvelle alerte :\\réinvestigation} (att.east);
+\end{tikzpicture}
+\caption{Diagramme d'activité du traitement d'une alerte}
+\label{fig:activite}
+\source{réalisation personnelle d'après \fichier{app/pipeline.py}.}
+\end{figure}
+
+Le diagramme révèle une nuance que la documentation de synthèse simplifie : une alerte de
+niveau inférieur au seuil (5 par défaut) n'ouvre jamais d'incident, mais elle \emph{peut
+rejoindre} un incident déjà ouvert si elle partage une entité avec lui
+(\fichier{app/pipeline.py}, méthode \code{\_assign}). Les alertes de faible niveau ne sont
+donc pas \og filtrées \fg{} au sens strict ; elles servent de contexte aux incidents
+existants.
+
+\subsection{Diagramme de séquence global}
+
+La \cref{fig:seq-global} présente les échanges entre les composants lors du traitement
+automatique d'un incident. Les messages vers les connecteurs passent tous par la
+passerelle, qui journalise chaque appel.
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[font=\scriptsize,x=1cm,y=-0.62cm]
+\foreach \x/\n in {0/Wazuh,2.25/API,4.5/Chaîne,6.75/Agent,9/Passerelle,11.25/Connecteurs,13.5/Ticketing} {
+  \node[bloc,minimum width=19mm,minimum height=6mm,font=\scriptsize] at (\x,0) {\n};
+  \draw[dashed,Gris] (\x,0.6) -- (\x,17.2);
+}
+\newcommand{\msg}[4]{\draw[fleche] (#1,#3) -- node[above,font=\tiny,inner sep=1pt]{#4} (#2,#3);}
+\newcommand{\rep}[4]{\draw[flechep] (#1,#3) -- node[above,font=\tiny,inner sep=1pt]{#4} (#2,#3);}
+\msg{0}{2.25}{1.5}{POST /api/alerts/wazuh}
+\msg{2.25}{4.5}{2.5}{ingest(alerte)}
+\rep{4.5}{2.25}{3.5}{incident\_id}
+\rep{2.25}{0}{4.3}{202 Accepted}
+\msg{4.5}{6.75}{5.5}{investiguer(incident)}
+\msg{6.75}{9}{6.7}{call(outil, paramètres, justification)}
+\msg{9}{11.25}{7.7}{exécuter (si autorisé)}
+\rep{11.25}{9}{8.7}{résultat}
+\rep{9}{6.75}{9.7}{ToolResult + seq audit}
+\node[font=\tiny,Gris,align=center] at (8.0,10.7) {boucle : plan, agir, observer (jusqu'à l'arrêt)};
+\draw[Gris] (5.9,6.1) rectangle (12.3,11.1);
+\rep{6.75}{4.5}{12.3}{rapport validé}
+\msg{4.5}{13.5}{13.5}{créer le ticket}
+\rep{13.5}{4.5}{14.5}{identifiant du ticket}
+\msg{4.5}{2.25}{15.5}{événements (bus temps réel)}
+\node[font=\tiny,align=left,anchor=west] at (-0.3,16.6) {L'interface reçoit les événements par SSE et l'analyste valide.};
+\end{tikzpicture}
+\caption{Diagramme de séquence global du traitement automatique}
+\label{fig:seq-global}
+\source{réalisation personnelle d'après \fichier{app/api.py}, \fichier{app/pipeline.py} et \fichier{gateway/gateway.py}.}
+\end{figure}
+
+\section{Cahier des charges}
+
+La synthèse du cahier des charges retenu pour la réalisation se présente ainsi.
+
+\begin{description}[style=nextline,leftmargin=0.6cm,font=\normalfont\bfseries]
+  \item[Périmètre.] Investigation automatisée de premier niveau des alertes Wazuh, en
+        lecture seule sur l'infrastructure ; aucune action de réponse exécutée par l'IA.
+  \item[Entrées.] Alertes Wazuh (webhook, indexeur), alertes saisies manuellement,
+        scénarios du laboratoire.
+  \item[Sorties.] Incidents corrélés, rapports d'investigation (JSON, Markdown), tickets SOC
+        (GLPI ou internes), journal d'audit vérifiable.
+  \item[Contraintes de gouvernance.] Niveaux d'autonomie N0 à N2, politique déclarative,
+        budgets, validation humaine, journal chaîné, pseudonymisation.
+  \item[Contraintes techniques.] Python, FastAPI, LangGraph ; LLM local ou par API ;
+        déploiement Docker Compose ; fonctionnement possible sans réseau pour les tests.
+  \item[Critères de recette.] Verdict correct sur les scénarios, moins de 5\,\%
+        d'affirmations non étayées, aucune action hors permission y compris sous injection,
+        intégrité du journal d'audit vérifiée, investigation en moins de 10~minutes.
+  \item[Écarts assumés.] Documentés dans \fichier{docs/ecarts.md} et discutés au
+        \cref{chap:discussion} (Qdrant au lieu de ChromaDB, SQLite par défaut au lieu de
+        PostgreSQL, interface React au lieu de Streamlit, scénarios simulés).
+\end{description}
+
+\section{Conclusion}
+
+L'analyse a permis de formaliser six problèmes, d'identifier les acteurs et de spécifier
+des besoins fonctionnels, non fonctionnels et de sécurité vérifiables. Elle a aussi mis en
+évidence un point de vigilance : la documentation de synthèse simplifie parfois le
+comportement réel (traitement des alertes de faible niveau), ce qui justifie de toujours
+revenir au code. Le chapitre suivant présente l'architecture conçue pour satisfaire ces
+exigences.

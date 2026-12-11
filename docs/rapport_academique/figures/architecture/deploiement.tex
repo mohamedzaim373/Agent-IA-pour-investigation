@@ -1,0 +1,28 @@
+% Diagramme de déploiement
+\begin{tikzpicture}[node distance=4mm and 8mm,font=\scriptsize,
+  noeud/.style={draw=Gris,fill=GrisClair!60,inner sep=6pt,rounded corners=1pt},
+  art/.style={draw=Bleu,fill=white,align=center,font=\scriptsize,minimum width=28mm,minimum height=7mm}]
+% VM
+\node[art] (m) {wazuh-manager};
+\node[art,below=of m] (i) {wazuh-indexer};
+\node[art,below=of i] (d) {wazuh-dashboard};
+\node[art,below=of d] (int) {custom-ai-investigator\\(script d'intégration)};
+\begin{scope}[on background layer]\node[noeud,fit=(m)(d)(int),label={[font=\scriptsize\bfseries,align=center]above:\guillemotleft VM\guillemotright{} Serveur Wazuh\\Ubuntu Server}] (vm) {};\end{scope}
+% Hôte
+\node[art,right=34mm of m] (app) {conteneur \code{app}\\uvicorn app.api:app};
+\node[art,below=of app] (q) {Qdrant embarqué\\(\code{investigation\_lab/}\\\code{data/qdrant})};
+\node[art,below=of q] (sq) {SQLite\\(\code{investigator.db})};
+\node[art,below=of sq] (mod) {volume \code{models}\\BGE, reranker};
+\node[art,right=8mm of app] (kc) {conteneur \code{keycloak}\\26.5};
+\node[art,below=of kc,draw=Gris,dashed] (pg) {\code{postgres} (profil)};
+\node[art,below=of pg,draw=Gris,dashed] (gl) {\code{glpi} + MariaDB (profil)};
+\node[art,below=of gl,draw=Gris,dashed] (ol) {\code{ollama}, \code{misp},\\\code{qdrant} (profils)};
+\node[fit=(app)(mod),inner sep=3pt] (capp) {};
+\begin{scope}[on background layer]\node[noeud,fit=(capp)(kc)(ol),label={[font=\scriptsize\bfseries,align=center]above:\guillemotleft PC hôte\guillemotright{} Docker Engine\\réseau Docker \code{lab}}] (host) {};\end{scope}
+\begin{scope}[on background layer]\node[draw=Bleu!50,dashed,rounded corners=1pt,fit=(app)(mod),inner sep=3pt] {};\end{scope}
+% Navigateur
+\node[art,below=12mm of host.south,anchor=north] (nav) {Navigateur de l'analyste\\(Chromium, Firefox)};
+\draw[fleche] (int.east) -- node[etiq,above,pos=0.6]{HTTP POST :8000} (capp.west|-int.east);
+\draw[fleche] (capp.west|-i.east) -- node[etiq,above]{HTTPS :9200} (i.east);
+\draw[fleche] (nav.north) -- node[etiq,right]{HTTP :8000 (+ :8081)} (host.south);
+\end{tikzpicture}

@@ -1,0 +1,24 @@
+% Modèle de données (evidence/db.py) : tables principales et liens logiques
+\begin{tikzpicture}[
+  tab/.style={draw=Bleu,fill=white,rectangle split,rectangle split parts=2,rectangle split part fill={BleuClair,white},
+              align=left,font=\scriptsize,inner sep=3pt,text width=47mm,execute at begin node={\hyphenpenalty=10000\exhyphenpenalty=10000}},
+  lien/.style={-,thick,color=BleuFonce},
+  node distance=8mm and 10mm]
+  \node[tab] (inc) {\textbf{incidents}\nodepart{two}id, status, title, max\_level,\\alert\_count, entities\_json,\\investigation\_id, verdict,\\risk\_score, pending\_update};
+  \node[tab, left=of inc] (alerts) {\textbf{alerts}\nodepart{two}id, received\_at, timestamp, level,\\rule\_id, host, mitre\_json,\\raw\_json, status, investigation\_id};
+  \node[tab, below=of alerts] (ia) {\textbf{incident\_alerts}\nodepart{two}incident\_id, alert\_id (unique),\\added\_at};
+  \node[tab, right=of inc] (tick) {\textbf{tickets}\nodepart{two}id, incident\_id (unique),\\provider (internal | glpi),\\external\_id, status, priority,\\sync\_state, followups\_json};
+  \node[tab, below=of inc] (inv) {\textbf{investigations}\nodepart{two}id, analyst\_id, autonomy\_level,\\alert\_json, metadata\_json,\\status, verdict, stop\_reason};
+  \node[tab, below=of inv] (audit) {\textbf{audit\_log} \scriptsize(ajout seul)\nodepart{two}seq, ts, investigation\_id, actor,\\event\_type, tool, params\_json,\\result\_hash, decision, reason,\\duration\_ms, prev\_hash, entry\_hash};
+  \node[tab, left=of audit] (ev) {\textbf{evidence}\nodepart{two}evidence\_id (EV-xxx), audit\_seq,\\source, tool, query\_json, observed\_at,\\excerpt\_json, item\_hash, flags\_json};
+  \node[tab, right=of inv] (rep) {\textbf{reports}\nodepart{two}investigation\_id, report\_json,\\markdown, validation\_json};
+  \node[tab, right=of audit] (appr) {\textbf{approvals}\nodepart{two}id, investigation\_id, tool,\\args\_json, risk, status,\\analyst\_id, reason};
+  \draw[lien] (inc) -- node[etiq,above]{1..*} (ia.north east);
+  \draw[lien] (alerts) -- (ia);
+  \draw[lien] (inc) -- node[etiq,above]{1--0..1} (tick);
+  \draw[lien] (inc) -- node[etiq,right]{0..*} (inv);
+  \draw[lien] (inv) -- node[etiq,right]{1..*} (audit);
+  \draw[lien] (audit) -- node[etiq,above]{1--0..*} (ev);
+  \draw[lien] (inv) -- node[etiq,above]{1--0..1} (rep);
+  \draw[lien] (inv.south east) -- node[etiq,sloped,above]{0..*} (appr.north west);
+\end{tikzpicture}

@@ -1,0 +1,40 @@
+% =====================================================================
+%  Mémoire de projet de fin d'études — document principal
+%  Compilation : voir README.md (latexmk -pdf rapport_academique.tex)
+% =====================================================================
+\documentclass[12pt,a4paper,openany]{report}
+\input{preambule}
+\input{informations}
+
+\begin{document}
+
+% ---------------------------------------------------------------- partie préliminaire
+\input{templates/page_de_garde}
+\pagenumbering{roman}
+\input{chapters/00_pages_preliminaires}
+
+% ---------------------------------------------------------------- corps du mémoire
+\cleardoublepage
+\pagenumbering{arabic}
+\input{chapters/01_introduction_generale}
+\input{chapters/02_etat_de_lart}
+\input{chapters/03_analyse_specification}
+\input{chapters/04_conception_architecture}
+\input{chapters/05_developpement_solution}
+\input{chapters/06_base_connaissances_rag}
+\input{chapters/07_securite_gouvernance}
+\input{chapters/08_interface_realisation}
+\input{chapters/09_experimentation_evaluation}
+\input{chapters/10_deploiement_configuration}
+\input{chapters/11_discussion_perspectives}
+\input{chapters/12_conclusion_generale}
+
+% ---------------------------------------------------------------- bibliographie
+\input{bibliography/bibliographie}
+
+% ---------------------------------------------------------------- annexes
+\appendix
+\renewcommand{\chaptername}{Annexe}
+\input{annexes/annexes}
+
+\end{document}

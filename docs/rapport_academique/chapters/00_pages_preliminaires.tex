@@ -1,0 +1,193 @@
+% =====================================================================
+%  Pages préliminaires
+% =====================================================================
+
+% ------------------------------------------------------------- Dédicaces
+\chapter*{Dédicaces}
+\addcontentsline{toc}{chapter}{Dédicaces}
+\thispagestyle{plain}
+\vspace*{2cm}
+\begin{flushright}
+\begin{minipage}{0.75\linewidth}
+\itshape
+\acompleter[texte des dédicaces rédigé par l'étudiant]
+
+\medskip
+Cette page est volontairement laissée à l'auteur du mémoire : les dédicaces relèvent
+de l'expression personnelle et ne peuvent pas être rédigées à sa place.
+\end{minipage}
+\end{flushright}
+
+% ------------------------------------------------------------- Remerciements
+\chapter*{Remerciements}
+\addcontentsline{toc}{chapter}{Remerciements}
+\thispagestyle{plain}
+
+Au terme de ce projet de fin d'études, je tiens à exprimer ma reconnaissance à toutes les
+personnes qui ont contribué, de près ou de loin, à sa réalisation.
+
+Je remercie mon encadrant académique, \EncadrantAcademique, pour la qualité de son
+encadrement, la rigueur de ses remarques et la confiance qu'il m'a accordée tout au long de
+ce travail.
+
+Je remercie également mon encadrant professionnel, \EncadrantProfessionnel, ainsi que
+l'équipe de \OrganismeAccueil, pour leur accueil, leur disponibilité et le partage de leur
+expérience des opérations de sécurité.
+
+Mes remerciements s'adressent enfin aux membres du jury, qui ont accepté d'évaluer ce
+travail, et à l'ensemble du corps enseignant de la filière \Filiere\ de
+l'\Etablissement, pour la formation reçue.
+
+\medskip
+\noindent\acompleter[remerciements personnalisés à adapter par l'étudiant]
+
+% ------------------------------------------------------------- Résumé
+\chapter*{Résumé}
+\addcontentsline{toc}{chapter}{Résumé}
+\thispagestyle{plain}
+
+Les centres opérationnels de sécurité (SOC) reçoivent chaque jour un volume d'alertes que
+les analystes ne peuvent pas examiner avec la même profondeur. Chaque alerte exige de lire
+la règle qui l'a déclenchée, de rechercher les événements liés, de vérifier la réputation
+des indicateurs, de rattacher l'activité aux techniques MITRE ATT\&CK et de rédiger un
+ticket. Ce mémoire présente la conception, le développement et l'évaluation d'une
+plateforme qui automatise ce travail de premier niveau autour du SIEM Wazuh, tout en
+laissant à l'analyste la décision finale.
+
+La plateforme reçoit les alertes Wazuh en temps réel, les regroupe en incidents corrélés
+(même hôte, même adresse IP ou même compte dans une fenêtre de temps), puis confie chaque
+incident à un agent d'investigation orchestré par LangGraph. L'agent qualifie l'alerte,
+établit un plan, interroge les journaux, la Threat Intelligence et une base de
+connaissances, puis rédige un rapport dont chaque affirmation est rattachée à une preuve
+numérotée. La base de connaissances repose sur une architecture RAG hybride : 15\,827
+documents issus des règles Wazuh, de MITRE ATT\&CK, de Sigma, d'Elastic, de Splunk, du
+NIST SP 800-61 Rev.~3 et de procédures internes, indexés dans Qdrant et interrogés par
+une recherche combinant BM25, embeddings BGE, fusion RRF, filtres de métadonnées et
+reranking. Toutes les actions de l'agent passent par une passerelle qui valide les
+paramètres, applique une politique déclarative, impose des budgets et sollicite l'analyste
+lorsque c'est nécessaire ; chaque décision est inscrite dans un journal d'audit en ajout
+seul, chaîné par SHA-256. L'authentification des analystes repose sur Keycloak et une
+interface React reçoit les mises à jour par Server-Sent Events. Chaque incident investigué
+donne lieu à un ticket SOC, dans GLPI ou dans un gestionnaire interne.
+
+L'évaluation, conduite en laboratoire simulé avec le modèle de référence à règles, donne un
+verdict correct sur les six scénarios étudiés, une précision moyenne de 0,85 et un rappel
+moyen de 0,92 pour le rattachement ATT\&CK, et un ancrage de 100\,\% des affirmations dans
+des preuves. Sur 36 requêtes annotées, la recherche hybride avec reranking atteint un
+rappel@5 de 1,00 et un MRR@10 de 0,93. Ces résultats restent ceux d'un laboratoire : les
+campagnes avec un LLM réel et la validation sur des alertes de production restent à mener.
+
+\paragraph{Mots-clés :} centre opérationnel de sécurité, SIEM, Wazuh, investigation
+d'incidents, agent intelligent, LangGraph, grands modèles de langage, génération augmentée
+par récupération, recherche hybride, Threat Intelligence, MITRE ATT\&CK, gouvernance de
+l'IA, traçabilité.
+
+% ------------------------------------------------------------- Abstract
+\chapter*{Abstract}
+\addcontentsline{toc}{chapter}{Abstract}
+\thispagestyle{plain}
+\begin{otherlanguage}{english}
+Security Operations Centers (SOCs) receive more alerts every day than analysts can examine
+in depth. Each alert requires reading the rule that fired, searching for related events,
+checking indicator reputation, mapping the activity to MITRE ATT\&CK techniques and writing
+a ticket. This thesis presents the design, implementation and evaluation of a platform
+that automates this first-level work around the Wazuh SIEM while leaving the final
+decision to the analyst.
+
+The platform receives Wazuh alerts in real time, groups them into correlated incidents
+(same host, IP address or account within a time window) and hands each incident to an
+investigation agent orchestrated with LangGraph. The agent qualifies the alert, builds a
+plan, queries logs, threat intelligence and a knowledge base, and writes a report in which
+every claim is linked to a numbered piece of evidence. The knowledge base follows a hybrid
+Retrieval-Augmented Generation design: 15,827 documents from the Wazuh ruleset, MITRE
+ATT\&CK, Sigma, Elastic, Splunk, NIST SP 800-61 Rev.~3 and internal playbooks, indexed in
+Qdrant and searched with BM25, BGE embeddings, Reciprocal Rank Fusion, metadata filters
+and a cross-encoder reranker. Every agent action goes through a gateway that validates
+parameters, enforces a declarative policy and budgets, and asks the analyst for approval
+when required; each decision is written to an append-only, SHA-256 hash-chained audit log.
+Analysts authenticate through Keycloak, and a React interface receives updates through
+Server-Sent Events. Every investigated incident produces a SOC ticket, in GLPI or in a
+built-in ticketing module.
+
+In a simulated laboratory and with the rule-based reference model, the platform reaches
+the correct verdict on all six scenarios, a mean ATT\&CK mapping precision of 0.85 and
+recall of 0.92, and 100\,\% of claims grounded in evidence. On 36 annotated queries,
+hybrid retrieval with reranking reaches a recall@5 of 1.00 and an MRR@10 of 0.93. These
+are laboratory results: campaigns with an actual LLM and validation on production alerts
+remain to be carried out.
+
+\paragraph{Keywords:} Security Operations Center, SIEM, Wazuh, incident investigation,
+intelligent agent, LangGraph, large language models, retrieval-augmented generation,
+hybrid search, threat intelligence, MITRE ATT\&CK, AI governance, auditability.
+\end{otherlanguage}
+
+% ------------------------------------------------------------- Listes
+\cleardoublepage
+\phantomsection\addcontentsline{toc}{chapter}{Table des matières}
+\tableofcontents
+\cleardoublepage
+\phantomsection\addcontentsline{toc}{chapter}{Liste des figures}
+\listoffigures
+\cleardoublepage
+\phantomsection\addcontentsline{toc}{chapter}{Liste des tableaux}
+\listoftables
+
+% ------------------------------------------------------------- Abréviations
+\chapter*{Liste des abréviations}
+\addcontentsline{toc}{chapter}{Liste des abréviations}
+\thispagestyle{plain}
+\begingroup\small
+\begin{longtable}{@{}p{0.2\linewidth}p{0.74\linewidth}@{}}
+\toprule
+\textbf{Sigle} & \textbf{Signification}\\
+\midrule
+\endhead
+API & \EN{Application Programming Interface}, interface de programmation\\
+ATT\&CK & \EN{Adversarial Tactics, Techniques, and Common Knowledge} (MITRE)\\
+BGE & \EN{BAAI General Embedding}, famille de modèles d'embeddings\\
+BM25 & \EN{Best Matching 25}, fonction de pondération lexicale probabiliste\\
+C2 & \EN{Command and Control}, infrastructure de commande et de contrôle\\
+CIA & \EN{Confidentiality, Integrity, Availability} (triade CID)\\
+CISA & \EN{Cybersecurity and Infrastructure Security Agency}\\
+CSF & \EN{Cybersecurity Framework} (NIST)\\
+CSRF & \EN{Cross-Site Request Forgery}, falsification de requête intersite\\
+CVE & \EN{Common Vulnerabilities and Exposures}\\
+CVSS & \EN{Common Vulnerability Scoring System}\\
+DFD & \EN{Data Flow Diagram}, diagramme de flux de données\\
+EDR & \EN{Endpoint Detection and Response}\\
+EF / ENF & Exigence fonctionnelle / exigence non fonctionnelle (cahier des charges)\\
+EV & Identifiant de preuve (\EN{evidence}) dans le modèle de preuves du projet\\
+GLPI & Gestionnaire libre de parc informatique (outil de gestion de services)\\
+GP / GT & Exigences de gouvernance des permissions / de traçabilité (cahier des charges)\\
+HMAC & \EN{Hash-based Message Authentication Code}\\
+HNSW & \EN{Hierarchical Navigable Small World}, index de plus proches voisins\\
+IDF & \EN{Inverse Document Frequency}\\
+IOC & \EN{Indicator of Compromise}, indicateur de compromission\\
+JSON & \EN{JavaScript Object Notation}\\
+JWKS & \EN{JSON Web Key Set}\\
+JWT & \EN{JSON Web Token}\\
+KEV & \EN{Known Exploited Vulnerabilities} (catalogue de la CISA)\\
+LLM & \EN{Large Language Model}, grand modèle de langage\\
+MISP & \EN{Malware Information Sharing Platform}\\
+MRR & \EN{Mean Reciprocal Rank}, rang réciproque moyen\\
+nDCG & \EN{normalized Discounted Cumulative Gain}\\
+NIST & \EN{National Institute of Standards and Technology}\\
+NVD & \EN{National Vulnerability Database}\\
+OIDC & \EN{OpenID Connect}\\
+OWASP & \EN{Open Worldwide Application Security Project}\\
+RAG & \EN{Retrieval-Augmented Generation}, génération augmentée par récupération\\
+REST & \EN{Representational State Transfer}\\
+RRF & \EN{Reciprocal Rank Fusion}\\
+SIEM & \EN{Security Information and Event Management}\\
+SOAR & \EN{Security Orchestration, Automation and Response}\\
+SOC & \EN{Security Operations Center}, centre opérationnel de sécurité\\
+SSE & \EN{Server-Sent Events}\\
+SSO & \EN{Single Sign-On}, authentification unique\\
+STIX & \EN{Structured Threat Information Expression}\\
+TI & \EN{Threat Intelligence}, renseignement sur la menace\\
+TTP & \EN{Tactics, Techniques and Procedures}\\
+UML & \EN{Unified Modeling Language}\\
+VM & \EN{Virtual Machine}, machine virtuelle\\
+\bottomrule
+\end{longtable}
+\endgroup

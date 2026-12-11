@@ -1,0 +1,29 @@
+% Séquence : déroulement d'une investigation
+\begin{tikzpicture}[font=\scriptsize,x=1cm,y=-0.56cm]
+\foreach \x/\n in {0/{Graphe (agent)},2.7/LLM,5.4/Passerelle,8.1/{Politique},10.8/Connecteur,13.5/{Preuves + audit}} {
+  \node[bloc,minimum width=21mm,minimum height=6mm,font=\scriptsize] at (\x,0) {\n};
+  \draw[dashed,Gris] (\x,0.6) -- (\x,19.6);
+}
+\newcommand{\msg}[4]{\draw[fleche] (#1,#3) -- node[above,font=\tiny,inner sep=1pt]{#4} (#2,#3);}
+\newcommand{\rep}[4]{\draw[flechep] (#1,#3) -- node[above,font=\tiny,inner sep=1pt]{#4} (#2,#3);}
+\msg{0}{2.7}{1.4}{qualify : sévérité, hypothèses}
+\rep{2.7}{0}{2.3}{JSON}
+\msg{0}{2.7}{3.3}{plan : étapes (outil, objectif)}
+\rep{2.7}{0}{4.2}{plan}
+\msg{0}{2.7}{5.4}{act : prochaine action ?}
+\rep{2.7}{0}{6.3}{call\_tool(step, args)}
+\msg{0}{5.4}{7.4}{call(outil, args, justification)}
+\msg{5.4}{8.1}{8.4}{schéma, décision}
+\rep{8.1}{5.4}{9.3}{allow / approval / deny}
+\msg{5.4}{10.8}{10.4}{exécuter (délai, 2 essais)}
+\rep{10.8}{5.4}{11.3}{items}
+\msg{5.4}{13.5}{12.3}{append(tool\_call, empreinte)}
+\rep{5.4}{0}{13.2}{ToolResult(audit\_seq)}
+\msg{0}{13.5}{14.2}{observe : enregistrer EV-xxx}
+\draw[Gris] (-0.9,4.9) rectangle (14.4,14.7);
+\node[font=\tiny,Gris,anchor=north west] at (-0.85,4.95) {boucle tant que ni arrêt ni conclusion (révision du plan si nécessaire)};
+\msg{0}{2.7}{15.6}{conclude : rapport à partir des preuves}
+\rep{2.7}{0}{16.5}{rapport JSON}
+\msg{0}{13.5}{17.6}{validate : citations, techniques, horodatages}
+\msg{0}{13.5}{18.7}{report\_validation (ancrage)}
+\end{tikzpicture}

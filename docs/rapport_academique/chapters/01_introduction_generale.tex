@@ -1,0 +1,168 @@
+% =====================================================================
+%  Introduction générale
+% =====================================================================
+\chapter*{Introduction générale}
+\addcontentsline{toc}{chapter}{Introduction générale}
+\markboth{Introduction générale}{Introduction générale}
+
+\section*{Contexte général}
+\addcontentsline{toc}{section}{Contexte général}
+
+La transformation numérique des organisations a profondément élargi leur surface
+d'exposition. Les systèmes d'information ne se limitent plus à un périmètre réseau
+clairement délimité : ils associent des postes de travail, des serveurs, des services
+infonuagiques, des terminaux mobiles et des chaînes d'approvisionnement logicielles dont
+chaque maillon peut devenir un point d'entrée. Dans le même temps, les attaquants se sont
+professionnalisés. Les campagnes d'intrusion s'organisent en étapes successives
+(reconnaissance, accès initial, exécution, persistance, élévation de privilèges, mouvement
+latéral, exfiltration), décrites dès 2011 par le modèle de la \EN{kill chain}
+\cite{hutchins2011killchain} puis formalisées de façon beaucoup plus fine par la base de
+connaissances MITRE ATT\&CK \cite{strom2018attack,attackweb}.
+
+Face à cette évolution, la cybersécurité ne peut plus reposer uniquement sur la
+prévention. Le référentiel NIST Cybersecurity Framework 2.0 organise désormais la gestion
+du risque autour de six fonctions (gouverner, identifier, protéger, détecter, répondre,
+rétablir) \cite{nistcsf2} et la révision~3 du guide NIST SP 800-61, publiée en avril 2025,
+replace la réponse aux incidents au cœur de cette gestion du risque \cite{nist80061r3}.
+Détecter tôt, comprendre vite et répondre de manière proportionnée sont devenus des
+capacités aussi importantes que la protection elle-même.
+
+\section*{Contexte des opérations de sécurité}
+\addcontentsline{toc}{section}{Contexte des opérations de sécurité}
+
+Ces capacités de détection et de réponse sont portées par les centres opérationnels de
+sécurité (\EN{Security Operations Centers}, SOC). Un SOC rassemble des personnes, des
+processus et des outils chargés de surveiller en continu le système d'information, de
+qualifier les événements suspects et de coordonner la réponse aux incidents
+\cite{vielberth2020soc,zimmerman2014soc}. Son outil central est le SIEM (\EN{Security
+Information and Event Management}), qui collecte les journaux des équipements, les
+normalise, les corrèle et lève des alertes lorsque des règles de détection sont
+satisfaites \cite{bhatt2014siem,nist80092}. Wazuh, plateforme libre de détection et de
+réponse, combine ainsi des agents de collecte, un gestionnaire qui applique des règles et
+des décodeurs, un indexeur qui stocke les événements et un tableau de bord
+\cite{wazuhcomponents,wazuhruleset}.
+
+Le SIEM ne fait cependant que \emph{signaler}. Chaque alerte doit ensuite être examinée par
+un analyste qui lit la règle déclenchée, recherche les événements voisins, vérifie la
+réputation des adresses, domaines et empreintes, rattache le comportement observé à une
+technique d'attaque, décide s'il s'agit d'une menace réelle ou d'une activité légitime,
+puis documente sa conclusion dans un ticket. Ce travail, répétitif et exigeant, est la
+principale source de charge dans un SOC. Les études qualitatives menées auprès d'analystes
+décrivent une proportion très élevée de fausses alertes et une fatigue qui conduit à
+traiter superficiellement, voire à ignorer, une partie des signaux
+\cite{alahmadi2022falsepositives,hassan2019nodoze}.
+
+\section*{Problématique}
+\addcontentsline{toc}{section}{Problématique}
+
+Les méthodes traditionnelles d'analyse des alertes présentent trois limites
+structurelles. La première tient au \emph{volume} : le nombre d'alertes croît plus vite que
+les effectifs, si bien que l'investigation approfondie devient l'exception. La deuxième
+tient à la \emph{fragmentation de l'information} : les éléments nécessaires à une décision
+sont dispersés entre le SIEM, les bases de renseignement sur la menace, la documentation
+des règles, les référentiels d'attaque et les procédures internes ; l'analyste passe une
+part importante de son temps à les rassembler. La troisième tient à
+l'\emph{hétérogénéité des conclusions} : deux analystes confrontés à la même alerte
+n'explorent pas nécessairement les mêmes pistes ni ne documentent leurs raisonnements de la
+même façon, ce qui complique la relecture, l'audit et la capitalisation.
+
+Les grands modèles de langage (LLM) offrent une capacité inédite à lire des données
+hétérogènes, à raisonner sur elles et à produire un texte structuré. Leur emploi direct
+dans un SOC soulève toutefois des difficultés sérieuses : un LLM peut produire des
+affirmations plausibles mais fausses \cite{ji2023hallucination}, ses connaissances sont
+figées à la date de son entraînement, il ne connaît pas l'infrastructure surveillée et il
+peut être manipulé par des instructions dissimulées dans les données qu'il analyse
+\cite{greshake2023indirect,owasptop10llm}. La problématique de ce travail se formule donc
+ainsi :
+
+\begin{encadre}[title={Problématique}]
+Comment concevoir une plateforme qui automatise l'investigation de premier niveau des
+alertes Wazuh à l'aide d'un agent fondé sur un LLM, en garantissant que ses conclusions
+reposent sur des preuves vérifiables issues du SIEM et de sources de connaissances
+fiables, que ses actions restent bornées par une politique explicite, et que l'analyste
+conserve la décision finale ?
+\end{encadre}
+
+\section*{Objectifs du projet}
+\addcontentsline{toc}{section}{Objectifs du projet}
+
+L'objectif général est de réaliser une plateforme d'assistance à l'investigation qui
+transforme automatiquement une ou plusieurs alertes Wazuh liées en un incident documenté
+et en un ticket SOC, sous la supervision d'un analyste. Cet objectif se décline en
+objectifs spécifiques :
+\begin{enumerate}[label=O\arabic*.,leftmargin=*]
+  \item recevoir les alertes Wazuh en temps réel et les regrouper en incidents selon les
+        entités qu'elles partagent ;
+  \item concevoir un agent capable de planifier une investigation, d'appeler des outils
+        et de réviser son plan à la lumière de ses observations ;
+  \item construire une base de connaissances spécialisée et une recherche hybride qui
+        retrouve aussi bien un identifiant exact de règle ou de technique qu'un
+        comportement décrit en langage naturel ;
+  \item enrichir les investigations par la Threat Intelligence (réputation des indicateurs,
+        vulnérabilités exploitées) ;
+  \item encadrer l'agent par une passerelle de contrôle, des niveaux d'autonomie, des
+        budgets, une validation humaine et une traçabilité infalsifiable ;
+  \item offrir aux analystes une interface authentifiée, mise à jour en temps réel ;
+  \item évaluer la solution sur des scénarios reproductibles et analyser ses limites.
+\end{enumerate}
+
+\section*{Contributions du projet}
+\addcontentsline{toc}{section}{Contributions du projet}
+
+Les contributions de ce travail sont d'abord techniques. Il propose une chaîne complète,
+de l'alerte Wazuh au ticket SOC, qui fonctionne sans intervention humaine jusqu'au stade
+de la validation. Il met en œuvre un agent LangGraph dont le raisonnement est séparé de
+l'exécution : l'agent ne fait que \emph{demander} des appels d'outils, et c'est une
+passerelle indépendante du LLM qui les accepte, les soumet à l'analyste ou les refuse.
+Il construit une base de connaissances de 15\,827 documents issus de sept familles de
+sources, découpés selon leur structure (une règle, une technique ou une section par
+document) et interrogés par une recherche hybride dont l'apport est mesuré par une étude
+d'ablation. Il introduit enfin un modèle de preuves dans lequel chaque affirmation du
+rapport renvoie à une preuve, et chaque preuve à une entrée d'un journal d'audit chaîné.
+
+Sur le plan méthodologique, le travail montre comment séparer explicitement trois
+natures d'information --- les connaissances générales (comment fonctionne une attaque),
+les faits observés (ce que montre le SIEM) et la réputation des indicateurs (ce que dit la
+Threat Intelligence) --- et comment faire respecter cette séparation par construction,
+plutôt que par la seule consigne donnée au modèle.
+
+\section*{Méthodologie adoptée}
+\addcontentsline{toc}{section}{Méthodologie adoptée}
+
+Le projet a suivi une démarche itérative. Une première phase d'étude a porté sur le
+fonctionnement des SOC, de Wazuh, des LLM, des agents et du RAG. Une deuxième phase a
+traduit le cahier des charges en exigences fonctionnelles, non fonctionnelles et de
+gouvernance. La conception a ensuite fixé l'architecture : séparation du raisonnement et
+de l'exécution, base de connaissances distincte des données du SIEM, journal d'audit
+chaîné. Le développement s'est déroulé par incréments successifs (agent et passerelle,
+base de connaissances, corrélation et Threat Intelligence, chaîne automatique et
+ticketing, authentification Keycloak, interface temps réel), chacun accompagné de tests
+automatisés. L'évaluation enfin s'appuie sur six scénarios de laboratoire dont la vérité
+terrain est connue et sur un jeu de requêtes annotées pour la recherche. Les dates des
+différentes phases ne figurent pas dans le dépôt : \acompleter[calendrier du projet].
+
+\section*{Organisation du mémoire}
+\addcontentsline{toc}{section}{Organisation du mémoire}
+
+Le \cref{chap:etat-art} présente les fondements théoriques : cybersécurité, SOC, SIEM,
+Wazuh, intelligence artificielle, agents, RAG, Threat Intelligence et gouvernance des
+agents. Le \cref{chap:analyse} analyse les besoins et spécifie la solution. Le
+\cref{chap:conception} décrit l'architecture logique, physique et de déploiement. Le
+\cref{chap:developpement} détaille la réalisation de la chaîne automatique et de l'agent.
+Le \cref{chap:rag} est consacré à la base de connaissances et à la recherche hybride. Le
+\cref{chap:securite} traite de la sécurité, de la gouvernance et de la traçabilité. Le
+\cref{chap:interface} présente l'interface des analystes. Le \cref{chap:evaluation}
+expose l'expérimentation et ses résultats. Le \cref{chap:deploiement} décrit le
+déploiement et la configuration. Le \cref{chap:discussion} propose une discussion
+critique et des perspectives, avant la conclusion générale.
+
+\begin{attention}[title={Convention de fiabilité adoptée dans ce mémoire}]
+Le code source de la branche \code{claude/claude-code-identification-f35zxd} (commit
+\code{1525c09}) est la référence pour toute fonctionnalité décrite. Les mentions
+\acompleter, \aconfirmer\ et \avalider\ signalent respectivement une information absente
+du dépôt, une fonctionnalité documentée mais non confirmée dans le code, et un résultat
+annoncé dont les données expérimentales ne sont pas disponibles. Les résultats chiffrés
+proviennent des fichiers du dépôt (\fichier{docs/evaluation.md},
+\fichier{docs/rag\_eval.json}) ou de mesures relancées au cours de la rédaction, ce qui est
+précisé à chaque fois.
+\end{attention}

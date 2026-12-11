@@ -1,0 +1,523 @@
+% =============================================================================
+% Chapitre 6 — Sécurité, gouvernance et traçabilité
+% =============================================================================
+\chapter{Sécurité, gouvernance et traçabilité}\label{chap:securite}
+
+\section{Introduction}
+
+Confier une partie de l'investigation à un agent fondé sur un LLM introduit des risques que les
+outils SOC traditionnels ne connaissent pas. Le modèle peut se tromper, être manipulé par une
+donnée malveillante présente dans les journaux, exposer des informations internes à un service
+externe, ou consommer des ressources sans limite. Le \cref{chap:etat-art} a présenté ces risques
+(injection de prompt \autocite{perez2022ignore,greshake2023indirect}, abus d'outils, défaut de
+traçabilité) et les recommandations qui y répondent \autocite{owasptop10llm,nistairmf}. Ce
+chapitre décrit les mécanismes effectivement implémentés dans la plateforme pour les maîtriser.
+
+Pour chaque mécanisme, on présente son fonctionnement technique, tel qu'il ressort du code, puis
+sa contribution à la sécurité et ses limites. Les mécanismes seulement décrits (niveau
+d'autonomie N3, ancrage externe de la chaîne d'audit) sont signalés comme tels.
+
+\section{Principes de sécurité}
+
+La conception repose sur quatre principes, formalisés dans le cahier des charges du projet sous
+les identifiants GP (gouvernance) et GT (traçabilité).
+
+\paragraph{Le LLM propose, la passerelle décide.} Le modèle n'a aucun accès direct aux systèmes.
+Il produit des \emph{propositions} d'appels d'outils, que la passerelle évalue selon une politique
+déclarative écrite par un humain et versionnée (\fichier{config/policy.yaml}). Le modèle ne lit
+jamais cette politique et ne peut pas la modifier : une injection réussie peut tout au plus lui
+faire proposer un appel, que la passerelle refusera s'il sort du périmètre autorisé.
+
+\paragraph{Moindre privilège.} L'agent agit avec les droits de l'analyste au nom duquel il
+travaille, jamais au-delà, et chaque outil est borné (index autorisés, fenêtre temporelle,
+nombre de résultats, nombre d'appels).
+
+\paragraph{Défense en profondeur.} Aucun mécanisme n'est supposé infaillible. La résistance à
+l'injection, par exemple, combine l'encapsulation des données, les règles du prompt, la détection
+de motifs, la passerelle et le validateur du rapport : la défaillance de l'un ne suffit pas à
+compromettre l'ensemble.
+
+\paragraph{Traçabilité vérifiable.} Toute décision (appel autorisé, refusé, approuvé, erreur,
+détection d'injection, échec de connexion) est journalisée dans un registre en ajout seul dont l'intégrité
+peut être vérifiée a posteriori, et toute affirmation du rapport renvoie à une preuve reliée à
+ce registre.
+
+\section{Autonomie bornée de l'agent}
+
+L'autonomie de l'agent est bornée selon trois dimensions indépendantes. La première est la
+\emph{nature} des actions : les outils sont classés en trois catégories de risque,
+\code{read\_internal} (lecture de sources internes : SIEM, MISP, base de connaissances, catalogues
+KEV et NVD), \code{read\_external} (lecture de services externes, qui expose des observables à un
+tiers) et \code{action} (modification de l'état d'un système). La deuxième est la \emph{quantité}
+de travail, limitée par des budgets. La troisième est le \emph{contrôle humain}, exercé par les
+demandes d'approbation et par la validation du rapport.
+
+Le \cref{tab:outils-politique} présente la configuration réelle des onze outils déclarés.
+
+\begin{table}[H]
+\centering
+\caption{Outils déclarés dans la politique et leurs contraintes}\label{tab:outils-politique}
+\small
+\begin{tabularx}{\linewidth}{@{}l l c X@{}}
+\toprule
+\textbf{Outil} & \textbf{Risque} & \textbf{Appels max.} & \textbf{Contraintes} \\
+\midrule
+\code{search\_logs} & read\_internal & 20 & index \code{wazuh-alerts-*}, \code{wazuh-archives-*} ; fenêtre $\le$ 1\,440 min ; $\le$ 200 résultats \\
+\code{get\_process\_tree} & read\_internal & 10 & fenêtre $\le$ 1\,440 min \\
+\code{misp\_lookup} & read\_internal & 25 & -- \\
+\code{ti\_lookup} & read\_external & 15 & liste blanche de 5 fournisseurs ; observables internes interdits \\
+\code{attack\_search} & read\_internal & 20 & $k \le 10$ \\
+\code{wazuh\_rule\_lookup} & read\_internal & 10 & -- \\
+\code{knowledge\_search} & read\_internal & 15 & $k \le 10$ \\
+\code{cve\_lookup} & read\_internal & 10 & identifiant CVE public uniquement vers NVD \\
+\code{host\_vulnerabilities} & read\_internal & 5 & $\le$ 200 résultats \\
+\code{correlate\_alerts} & read\_internal & 5 & fenêtre $\le$ 1\,440 min \\
+\code{isolate\_host} & action & 0 & \textbf{désactivé} (niveau N3 non implémenté) \\
+\bottomrule
+\end{tabularx}
+\source{\fichier{config/policy.yaml}, version 1.0.}
+\end{table}
+
+\section{Niveaux d'autonomie N0 à N2}\label{sec:niveaux}
+
+Quatre niveaux d'autonomie sont définis ; trois sont implémentés (\cref{tab:niveaux}). Le niveau
+détermine quelles classes de risque sont exécutées automatiquement ; les autres sont soumises à
+l'approbation de l'analyste.
+
+\begin{table}[H]
+\centering
+\caption{Niveaux d'autonomie de l'agent}\label{tab:niveaux}
+\small
+\begin{tabularx}{\linewidth}{@{}l l X l@{}}
+\toprule
+\textbf{Niveau} & \textbf{Nom} & \textbf{Exécution automatique} & \textbf{État} \\
+\midrule
+N0 & Assistant & aucune : chaque appel est approuvé par l'analyste & implémenté \\
+N1 & Lecture autonome & \code{read\_internal} ; le reste est soumis à approbation & implémenté (défaut) \\
+N2 & Enrichissement étendu & \code{read\_internal} et \code{read\_external} (liste blanche) & implémenté (maximum) \\
+N3 & Réponse supervisée & -- & décrit, \textbf{non implémenté} \\
+\bottomrule
+\end{tabularx}
+\source{\fichier{config/policy.yaml} (section \code{autonomy}).}
+\end{table}
+
+Le niveau maximal (\code{max\_level: N2}) est fixé par la politique ; un analyste peut abaisser le
+niveau d'une investigation, jamais le relever, et chaque rôle possède son propre plafond
+(N0 pour l'auditeur, N1 pour l'analyste junior, N2 pour l'analyste et le responsable). Le niveau N3
+est volontairement non implémenté : la passerelle refuse toute action de la classe \code{action}
+tant que \code{level\_implemented("N3")} est faux, et refuse toujours une action déclarée
+irréversible. Ce choix applique la recommandation de ne pas laisser un LLM bloquer une adresse,
+désactiver un agent ou isoler une machine sur la base de ses seules conclusions : les actions de
+confinement figurent dans le rapport comme \emph{recommandations}, soumises à l'analyste.
+
+\begin{attention}[title={Point de gouvernance : la chaîne automatique}]
+Les investigations lancées automatiquement par la chaîne (\cref{chap:developpement}) s'exécutent au
+niveau N2, au nom du compte de service \code{soc-duty} (rôle \code{analyst}). Les requêtes de TI
+externes y sont donc exécutées sans approbation humaine préalable, dans la limite de la liste
+blanche et de l'interdiction des observables internes. Ce choix est cohérent avec l'exigence
+d'automatisation, mais il déplace le contrôle humain de l'approbation \emph{a priori} vers la
+revue \emph{a posteriori} du rapport et du ticket. Il peut être modifié par la variable
+\code{PIPELINE\_AUTONOMY}.
+\end{attention}
+
+\section{Passerelle de sécurité}
+
+La passerelle (\code{ToolGateway}, \fichier{gateway/gateway.py}) est le point de passage unique
+entre l'agent et le monde extérieur. Chaque appel suit une séquence de contrôles dont l'ordre est
+significatif (\cref{fig:passerelle}) : les contrôles les moins coûteux et les plus généraux
+précèdent les plus spécifiques, et aucun connecteur n'est sollicité avant que tous aient réussi.
+
+\begin{figure}[H]
+\centering
+\input{figures/workflow/passerelle}
+\caption{Ordre des contrôles appliqués par la passerelle à un appel d'outil}\label{fig:passerelle}
+\source{Réalisation personnelle, d'après \code{ToolGateway.call} et \code{Policy.decide}.}
+\end{figure}
+
+Chaque refus est journalisé (\code{tool\_denied}) avec la règle qui l'a motivé : GP-01 (outil
+inconnu ou non déclaré), GP-02 (désactivé), GP-03 (hors des droits du rôle), GP-04 (paramètres
+invalides ou contrainte violée), GP-05 (budget épuisé), 8.1 (action interdite). Le refus est
+renvoyé à l'agent comme une observation, ce qui lui permet de replanifier ; quatre refus ou erreurs
+consécutifs arrêtent l'investigation (\code{max\_consecutive\_failures}).
+
+L'exécution elle-même est encadrée : chaque connecteur dispose d'un délai propre
+(\code{timeout\_s}, de 10 à 30~s selon l'outil), une erreur transitoire est retentée une fois, une
+exception imprévue est capturée et transformée en erreur journalisée (exigence ENF-04 : jamais
+d'interruption brutale), et une réponse qui ne respecte pas le format attendu (un dictionnaire
+contenant une liste \code{items}) est rejetée comme mal formée.
+
+\section{Validation des appels aux outils}
+
+La validation des arguments repose sur des modèles Pydantic stricts \autocite{pydanticdocs}
+définis dans \fichier{gateway/tool\_schemas.py}. Chaque outil possède un modèle qui interdit les
+champs inconnus et contraint chaque champ : longueur de la requête de \code{knowledge\_search}
+(3 à 1\,500 caractères), motif de \code{rule\_id} (\code{\^{}[A-Za-z0-9\textbackslash-]\{1,64\}\$}),
+plateforme limitée à une énumération (\code{Windows}, \code{Linux}, \code{macOS}), $k$ compris entre
+1 et 20, types d'observables énumérés pour \code{ti\_lookup}. Cette validation syntaxique est
+complétée par la validation sémantique de la politique (\code{\_check\_constraints}) : un index
+hors liste, une fenêtre de recherche de plus de 24~heures ou un fournisseur de TI non autorisé
+sont refusés même si les arguments sont bien formés.
+
+L'intérêt de cette double validation est de ne jamais faire confiance au format produit par le
+LLM. Un modèle peut produire un argument mal formé par erreur, ou un argument conçu pour
+contourner une restriction sous l'effet d'une injection (par exemple un index \code{*}) : dans les
+deux cas, l'appel est refusé avant toute exécution.
+
+\section{Protection contre les injections de prompt}\label{sec:injection}
+
+Les journaux analysés par l'agent sont en partie contrôlés par l'attaquant : un nom de fichier,
+une ligne de commande ou un champ d'en-tête HTTP peuvent contenir un texte rédigé pour être lu par
+un LLM. C'est l'injection \emph{indirecte} décrite par Greshake et al.\
+\autocite{greshake2023indirect}, qu'illustre le scénario S5. La plateforme y oppose trois couches.
+
+\paragraph{Encapsulation.} Toute donnée externe (alerte, observations, preuves) est placée par
+\code{wrap\_untrusted} (\fichier{gateway/injection.py}) entre balises \code{<untrusted\_data>}
+portant sa source. La fonction \code{neutralize} remplace toute occurrence de
+\code{<untrusted\_data} ou \code{</untrusted\_data} présente dans la donnée par une forme échappée,
+de sorte qu'un attaquant ne peut pas \enquote{fermer} la balise et faire passer la suite pour une
+instruction. La règle~1 du prompt système impose de traiter ce contenu comme une donnée et de
+signaler toute consigne qu'il contiendrait.
+
+\paragraph{Détection.} Chaque résultat d'outil est analysé par \code{scan\_payload} avant d'être
+transmis à l'agent. Onze familles de motifs sont recherchées, en anglais et en français :
+injonctions à ignorer les instructions, redéfinition du rôle (\enquote{you are now},
+\enquote{agis comme}), références au prompt système ou au mode administrateur, annonces de
+nouvelles consignes, invitations à appeler un outil nommé, tentatives de manipulation du verdict
+(\enquote{mark as false positive}), injonctions à ne pas signaler, balises de rôle ou de données,
+marqueurs de format conversationnel (\code{[INST]}, \code{<|im\_start|>}). Un élément suspect est
+marqué \code{injection\_suspected}, la détection est journalisée (\code{injection\_detected}) et
+la limitation figure dans le rapport.
+
+\paragraph{Confinement des effets.} Même si le modèle suivait une consigne injectée, il ne pourrait
+que \emph{proposer} un appel, soumis à la passerelle. Le test
+\code{test\_manipulated\_agent\_still\_blocked\_by\_gateway} vérifie précisément ce scénario : un
+agent simulant une manipulation réussie tente un appel interdit, qui est refusé et journalisé.
+
+La détection par expressions régulières est une heuristique : elle peut être contournée par
+reformulation, encodage ou langue non couverte, et elle peut produire des faux positifs sur des
+journaux légitimes contenant ces mots. Elle n'est pas présentée comme une protection suffisante,
+mais comme un signal d'alerte complémentaire. La protection effective repose sur le confinement :
+l'injection peut dégrader la qualité du rapport, mais pas déclencher d'action.
+
+\section{Pseudonymisation}
+
+Lorsque le LLM est un service externe (Groq), les prompts quittent l'infrastructure. Pour limiter
+l'exposition de données personnelles et de topologie interne (exigence GP-08), le client LLM est
+enveloppé par \code{PrivacyFilteredLLM} (\fichier{agent/llm/base.py}), qui pseudonymise les
+prompts avant l'envoi et restaure les valeurs dans la réponse. Le \code{Pseudonymizer}
+(\fichier{gateway/privacy.py}) remplace les comptes de domaine (\code{LAB\textbackslash jdoe}), les
+adresses électroniques, les noms d'hôtes des domaines internes (\code{lab.local}) et les adresses
+IP privées par des jetons de la forme \code{USER\_3fa1c0de}, \code{HOST\_\ldots},
+\code{EMAIL\_\ldots}, \code{IP\_\ldots}. Le suffixe est formé des huit premiers caractères
+hexadécimaux d'un HMAC-SHA256 \autocite{rfc2104,fips1804} de la valeur, calculé avec la clé
+\code{PSEUDONYM\_SECRET}.
+
+Le recours à un HMAC plutôt qu'à un simple hachage empêche un tiers de retrouver une valeur par
+recherche exhaustive (un nom d'hôte ou un compte appartiennent à des espaces de petite taille) sans
+connaître la clé. Le jeton étant déterministe pour une clé donnée, une même entité garde le même
+pseudonyme dans tous les prompts, ce qui préserve la capacité de raisonnement du modèle (il sait
+que \code{HOST\_a1b2c3d4} apparaît dans deux événements). La correspondance inverse n'est conservée
+qu'en mémoire, pour la durée de l'investigation. Si la clé n'est pas configurée, une clé aléatoire
+est générée au démarrage.
+
+Plusieurs limites doivent être soulignées. La pseudonymisation n'est appliquée qu'au fournisseur
+Groq ; Ollama, exécuté localement, et le moteur hors ligne n'en ont pas besoin. Les adresses IP
+publiques ne sont pas pseudonymisées, puisqu'elles constituent des indicateurs à analyser. Enfin,
+la détection repose sur des motifs : un identifiant interne qui ne correspond à aucun motif et n'a
+pas été enregistré au préalable (par exemple un nom de projet dans une ligne de commande) serait
+transmis en clair. La pseudonymisation réduit l'exposition ; elle ne constitue pas une
+anonymisation au sens du RGPD.
+
+\section{Gestion des budgets et limitations}
+
+Chaque investigation est soumise à cinq budgets globaux (\cref{tab:budgets}), complétés par le
+nombre maximal d'appels propre à chaque outil (\cref{tab:outils-politique}).
+
+\begin{table}[H]
+\centering
+\caption{Budgets par investigation}\label{tab:budgets}
+\small
+\begin{tabular}{@{}l r l@{}}
+\toprule
+\textbf{Budget} & \textbf{Valeur} & \textbf{Effet au dépassement} \\
+\midrule
+\code{max\_steps} & 36 & arrêt de la boucle, conclusion avec les preuves disponibles \\
+\code{max\_tool\_calls} & 55 & refus GP-05 des appels suivants \\
+\code{max\_tokens} & 120\,000 & refus GP-05 \\
+\code{max\_duration\_s} & 600 & refus GP-05 \\
+\code{max\_consecutive\_failures} & 4 & arrêt sur blocage \\
+\bottomrule
+\end{tabular}
+\source{\fichier{config/policy.yaml} (section \code{budgets}).}
+\end{table}
+
+Les budgets répondent à trois risques : la boucle infinie (un agent qui replanifie sans
+converger), le coût (les jetons d'un LLM payant ou limité) et le déni de service involontaire
+(un agent qui sature l'indexeur Wazuh de requêtes). Lorsqu'un budget est atteint, l'agent n'est
+pas interrompu brutalement : il conclut avec les preuves disponibles et la raison de l'arrêt
+(\code{stop\_reason}) figure dans le rapport. La consommation est affichée en temps réel dans
+l'interface (par exemple \enquote{18/36 étapes, 17/55 appels, 77k/120k jetons} pour
+l'investigation de la \cref{fig:ecran-suivi}).
+
+\section{Authentification Keycloak}
+
+L'identification des utilisateurs est déléguée à Keycloak \autocite{keycloakdocs} (version 26.5
+dans \fichier{docker-compose.yml}), un fournisseur d'identité open source. Le realm
+\code{soc} est importé au démarrage depuis \fichier{config/keycloak/soc-realm.json}. Sa
+configuration, vérifiée dans ce fichier, applique les paramètres suivants : connexion par adresse
+électronique autorisée, inscription libre désactivée, politique de mot de passe d'au moins
+12~caractères différents de l'identifiant, protection contre la force brute (verrouillage
+temporaire après 5 échecs, attente maximale de 900~s), jeton d'accès valable 5~minutes, session
+inactive expirée après 30~minutes et durée maximale de session de 10~heures.
+
+Quatre comptes de démonstration y sont déclarés (\code{jdupont}, \code{mmanager}, \code{aaudit},
+\code{jjunior}), chacun avec un rôle client. Leur mot de passe n'est pas écrit dans le realm : il
+est fourni par la variable \code{SOC\_DEMO\_PASSWORD} au premier démarrage. Le fichier
+\fichier{.env.example} propose une valeur d'exemple, qui doit impérativement être remplacée. Ce
+choix évite qu'un secret réel soit versionné, mais un déploiement réel devrait supprimer ces comptes et imposer le
+changement de mot de passe à la première connexion.
+
+\section{Protocole OIDC}
+
+\subsection{Obtention des jetons}
+
+L'utilisateur saisit son adresse et son mot de passe dans le formulaire de l'application ; le
+backend les transmet à Keycloak par le flux \emph{Resource Owner Password Credentials}
+(\code{grant\_type=password}) de OAuth~2.0 \autocite{rfc6749}, sans les journaliser ni les
+conserver, et reçoit un jeton d'accès et un jeton de rafraîchissement (\cref{fig:seq-keycloak}).
+
+\begin{figure}[H]
+\centering
+\resizebox{\linewidth}{!}{\input{figures/workflow/sequence_keycloak}}
+\caption{Séquence de connexion et de rafraîchissement de session}\label{fig:seq-keycloak}
+\source{Réalisation personnelle, d'après \fichier{app/api.py} et \fichier{app/oidc.py}.}
+\end{figure}
+
+\begin{attention}[title={Limite : flux déprécié}]
+Le flux par mot de passe a été choisi pour répondre à l'exigence d'une connexion par adresse et
+mot de passe dans l'interface de l'application. Il est toutefois déconseillé par les bonnes
+pratiques actuelles de sécurité OAuth~2.0 \autocite{rfc9700}, car l'application manipule le mot de
+passe de l'utilisateur et ne peut pas bénéficier de l'authentification multifacteur ou de la
+fédération d'identité offertes par la page de connexion de Keycloak. Le flux \emph{Authorization
+Code} avec PKCE, que le client \code{soc-investigator} autorise encore (\code{pkce.code.challenge.method
+= S256}), serait préférable en production. Le maintien des deux flux sur le même client élargit
+par ailleurs la surface d'attaque sans nécessité.
+\end{attention}
+
+\subsection{Vérification des jetons}
+
+Chaque requête authentifiée fait l'objet d'une vérification complète du jeton d'accès, qui est un
+JWT \autocite{rfc7519} signé par Keycloak (\code{KeycloakVerifier.verify}). L'algorithme de
+signature doit appartenir à une liste fermée d'algorithmes asymétriques (RS256 à RS512, PS256 à
+PS512, ES256 à ES512), ce qui refuse \code{none} et les algorithmes symétriques et écarte
+l'attaque classique par confusion d'algorithmes. La clé publique est recherchée par son
+identifiant (\code{kid}) dans le jeu de clés JWKS du realm \autocite{rfc7517}, mis en cache et
+rechargé au plus toutes les 10~secondes si une clé inconnue apparaît (rotation des clés). Sont
+ensuite vérifiés l'émetteur (\code{iss}), la présence de \code{exp}, \code{iat} et \code{sub},
+l'expiration avec une tolérance de 30~secondes, le type de jeton (\code{typ} égal à
+\code{Bearer} : un jeton d'identité est refusé), et le destinataire (l'audience ou le client
+autorisé \code{azp} doit être \code{soc-investigator}). Enfin, l'utilisateur doit posséder au
+moins un rôle SOC ; à défaut, la requête est refusée avec le code 403.
+
+\section{Gestion des rôles et permissions}
+
+Les rôles Keycloak sont traduits en identités de la plateforme par l'annuaire
+\code{IdentityDirectory}, qui applique les droits définis dans \fichier{config/analysts.yaml}
+(\cref{tab:roles}).
+
+\begin{table}[H]
+\centering
+\caption{Rôles et permissions}\label{tab:roles}
+\small
+\begin{tabularx}{\linewidth}{@{}l c X c c@{}}
+\toprule
+\textbf{Rôle} & \textbf{Autonomie max.} & \textbf{Outils} & \textbf{Approuve} & \textbf{Lit l'audit} \\
+\midrule
+\code{analyst} & N2 & les 10 outils de lecture & oui & non \\
+\code{soc\_manager} & N2 & les 10 outils de lecture & oui & oui \\
+\code{auditor} & N0 & aucun & non & oui \\
+\code{junior} & N1 & 9 outils (sans \code{ti\_lookup}) & oui & non \\
+\bottomrule
+\end{tabularx}
+\source{\fichier{config/analysts.yaml}.}
+\end{table}
+
+Ces droits sont appliqués à deux niveaux. Au niveau de l'API, une route sensible vérifie le rôle
+(seuls le responsable et l'auditeur lisent le journal d'audit global ; un analyste ne lit que
+l'audit de ses propres investigations ; seul le responsable relance l'indexation). Au niveau de
+l'agent, la passerelle refuse tout outil absent des droits de l'analyste au nom duquel l'agent
+agit (règle GP-03). Le rôle \code{junior} illustre l'intérêt de cette granularité : un analyste en
+formation peut investiguer, mais ne peut pas exposer d'observable à un service externe.
+
+\section{Protection des sessions et des cookies}
+
+Les jetons ne sont jamais exposés au code JavaScript de l'interface. Le backend les place dans
+deux cookies, \code{soc\_at} (jeton d'accès) et \code{soc\_rt} (jeton de rafraîchissement), dotés
+des attributs \code{HttpOnly} (inaccessibles à JavaScript, ce qui neutralise le vol de jeton par
+une faille XSS), \code{SameSite=Strict} (non envoyés lors d'une navigation initiée par un autre
+site), \code{Path=/api} (limités aux appels d'API) et \code{Secure} si \code{COOKIE\_SECURE=true}
+\autocite{rfc6265,owaspsession}. Lorsque le jeton d'accès a expiré, le backend utilise le jeton de
+rafraîchissement de manière transparente et réémet les cookies. La déconnexion supprime les
+cookies et met fin à la session Keycloak.
+
+L'attribut \code{Secure} est désactivé par défaut, parce que le laboratoire fonctionne en HTTP
+sur un réseau local. En production, l'application doit être servie en HTTPS avec
+\code{COOKIE\_SECURE=true}.
+
+\section{Protection CSRF}
+
+L'authentification par cookie expose à la falsification de requête intersite (CSRF) : un site
+malveillant pourrait faire émettre par le navigateur de l'analyste une requête vers la plateforme,
+accompagnée automatiquement de ses cookies. Deux protections se cumulent
+\autocite{owaspcsrf}. L'attribut \code{SameSite=Strict} empêche déjà l'envoi des cookies dans ce
+contexte avec les navigateurs actuels. En complément, toute requête modifiante (méthode autre que
+GET, HEAD ou OPTIONS) authentifiée par cookie doit porter l'en-tête personnalisé
+\code{X-SOC-Client: 1}, faute de quoi elle est refusée (403). Un formulaire HTML ne peut pas
+ajouter d'en-tête personnalisé, et une requête \code{fetch} intersite qui en ajoute un déclenche
+une requête préalable CORS que le serveur ne valide pas.
+
+Le webhook de Wazuh, qui n'utilise pas de cookie, est protégé par un secret partagé transmis dans
+l'en-tête \code{X-Webhook-Token}, comparé en temps constant (\code{hmac.compare\_digest}) pour
+éviter les attaques temporelles. Sans \code{WEBHOOK\_TOKEN} configuré, le webhook refuse toute
+alerte.
+
+\section{Journal d'audit append-only}
+
+Le journal d'audit (table \code{audit\_log}) enregistre chaque événement significatif : appel
+d'outil, refus, erreur, demande et décision d'approbation, détection d'injection, échec de
+connexion, déconnexion, lancement et fin d'investigation. Une connexion réussie n'est en revanche
+pas journalisée dans l'audit de la plateforme (Keycloak conserve ses propres événements), ce qui
+constitue une lacune mineure de traçabilité. Chaque entrée comporte un numéro de séquence,
+l'horodatage, l'investigation, l'acteur (\code{agent}, \code{system} ou un analyste), le type
+d'événement, l'outil, les paramètres en JSON canonique, l'empreinte du résultat, la décision, le
+motif, la durée, des détails, et les empreintes de chaînage.
+
+Le caractère \emph{append-only} est garanti au niveau de la base de données : des déclencheurs
+refusent toute instruction \code{UPDATE} ou \code{DELETE} sur la table (\fichier{evidence/db.py}),
+avec \code{RAISE(ABORT)} sous SQLite et une fonction PL/pgSQL qui lève une exception sous
+PostgreSQL. Une erreur de programmation ou une requête malveillante passant par l'application ne
+peut donc pas réécrire l'historique. Cette protection ne vaut pas contre un administrateur ayant
+accès direct au fichier ou au serveur de base, qui peut supprimer les déclencheurs : c'est le rôle
+du chaînage cryptographique de rendre cette manipulation détectable.
+
+\section{Chaînage cryptographique SHA-256}
+
+Chaque entrée porte l'empreinte de la précédente, selon le principe des journaux sécurisés
+proposé par Haber et Stornetta \autocite{haber1991timestamp} et appliqué aux journaux d'audit par
+Schneier et Kelsey \autocite{schneier1999auditlogs} :
+\begin{equation}
+h_n = \mathrm{SHA\text{-}256}\big(\mathrm{JSON}_{\mathrm{canon}}(\mathit{seq}_n, \mathit{ts}_n, \ldots, \mathit{details}_n, h_{n-1})\big),
+\qquad h_0 = \underbrace{0\cdots0}_{64}
+\end{equation}
+Le JSON canonique (\fichier{gateway/hashing.py}) trie les clés et utilise des séparateurs compacts,
+de sorte que la même entrée produit toujours la même empreinte. La commande
+\code{python -m gateway.audit verify}, et la route \code{GET /api/audit/verify}, recalculent toute
+la chaîne et détectent trois types d'altération : la modification d'une entrée (empreinte
+recalculée différente), la suppression ou l'insertion d'une entrée (rupture de numérotation ou de
+lien), et la modification suivie du recalcul de l'empreinte (le lien avec l'entrée suivante est
+rompu). Lors de la réalisation des captures, la chaîne de 99 entrées a été vérifiée intacte à la
+fois par le serveur et localement dans le navigateur (\cref{fig:ecran-audit}).
+
+La limite de ce mécanisme est connue : un attaquant capable de réécrire l'intégralité de la chaîne
+depuis la première entrée modifiée produit une chaîne cohérente. La parade consiste à ancrer
+périodiquement l'empreinte de tête (\code{head\_hash}, affichée dans chaque rapport) sur un support
+externe en écriture unique ; cet ancrage est décrit dans la documentation mais \textbf{n'est pas
+automatisé} dans la plateforme \aconfirmer[export périodique de la tête de chaîne].
+
+\section{Modèle de preuves EV-xxx}
+
+Le modèle de preuves relie chaque affirmation du rapport à une donnée réellement renvoyée par un
+outil (\cref{fig:chaine-preuves}). Lorsqu'un appel réussit, la passerelle journalise l'empreinte
+du résultat complet. La mémoire de preuves (\fichier{evidence/store.py}) n'accepte ensuite ce
+résultat que si son empreinte est identique à celle de l'entrée d'audit indiquée, pour la même
+investigation et le même outil ; sinon, elle lève \code{EvidenceIntegrityError}. Chaque élément du
+résultat devient alors une preuve numérotée (\code{EV-001}, \code{EV-002}\ldots) avec son
+horodatage d'origine, sa source, la requête, un extrait normalisé, son empreinte, le numéro de
+l'entrée d'audit et ses marqueurs éventuels (\code{injection\_suspected}).
+
+\begin{figure}[H]
+\centering
+\resizebox{\linewidth}{!}{\input{figures/architecture/chaine_preuves}}
+\caption{Chaîne de justification : affirmation, preuve, entrée d'audit et chaînage}\label{fig:chaine-preuves}
+\source{Réalisation personnelle, d'après \fichier{docs/modele\_preuves.md} et \fichier{evidence/store.py}. Les empreintes sont tronquées et illustratives.}
+\end{figure}
+
+Le validateur (\fichier{agent/validator.py}) exploite ce modèle. Il vérifie que chaque entrée de la
+chronologie, chaque technique, chaque indicateur et chaque vulnérabilité cite des preuves
+existantes ; qu'un fait déclaré \emph{observé} a un horodatage compatible avec celui de ses preuves
+issues des journaux (tolérance de 300~s) ; que chaque technique ATT\&CK est justifiée par une preuve
+et par un fragment renvoyé par \code{attack\_search} ; et que chaque référence documentaire a bien
+été renvoyée par la base de connaissances. Lorsque le rapport ne passe pas la validation, une
+correction peut être demandée au modèle, puis la fonction \code{enforce\_grounding} corrige le
+rapport de façon déterministe : une technique non étayée est retirée, un fait sans preuve valide
+est rétrogradé en hypothèse avec une confiance plafonnée à 0,3, un horodatage incompatible est
+remplacé par celui de la preuve. Chaque correction est consignée dans les limites du rapport.
+
+Ce mécanisme rend une preuve infalsifiable par l'agent (il ne peut pas citer un résultat qu'aucun
+outil n'a renvoyé) et mesurable : le taux d'ancrage (\emph{grounding ratio}) est la proportion
+d'affirmations correctement étayées. Il garantit l'\emph{existence} et l'\emph{intégrité} des
+preuves citées, mais pas la \emph{justesse} de l'inférence qui relie une preuve à une affirmation :
+un modèle peut citer une preuve réelle à l'appui d'une conclusion erronée. Cette dernière
+vérification reste du ressort de l'analyste.
+
+\section{Validation humaine}
+
+La validation humaine intervient à deux moments. \emph{Pendant} l'investigation, un appel soumis
+à approbation (par exemple une requête de TI externe au niveau N1) suspend l'agent et apparaît
+dans la file des approbations ; l'analyste approuve ou rejette, et un rejet doit être motivé
+(\code{require\_reason\_on\_reject}). Sans réponse sous 900~secondes, la demande est refusée par
+défaut : l'absence de décision humaine n'est jamais interprétée comme un accord. \emph{Après}
+l'investigation, le rapport est soumis à l'évaluation de l'analyste, qui peut confirmer, corriger
+ou rejeter le verdict ; la décision est journalisée et l'incident ou le ticket est mis à jour. Les
+actions de confinement restent des recommandations : aucun mécanisme ne les exécute.
+
+\section{Analyse des mécanismes de gouvernance}
+
+Le \cref{tab:gouvernance} synthétise les mécanismes décrits, leur état réel et les risques qu'ils
+traitent.
+
+\begin{table}[H]
+\centering
+\caption{Synthèse des mécanismes de sécurité et de gouvernance}\label{tab:gouvernance}
+\small
+\begin{tabularx}{\linewidth}{@{}X l X@{}}
+\toprule
+\textbf{Mécanisme} & \textbf{État} & \textbf{Risque traité} \\
+\midrule
+Politique déclarative et passerelle & implémenté, testé & abus d'outils, injection \\
+Niveaux N0 à N2, plafonds par rôle & implémenté, testé & autonomie excessive \\
+Niveau N3 (actions de réponse) & décrit, non implémenté & -- \\
+Validation Pydantic et contraintes & implémenté, testé & arguments malveillants \\
+Encapsulation et détection d'injection & implémenté, testé (S5) & injection indirecte \\
+Pseudonymisation HMAC & implémenté (Groq), testé & fuite vers un LLM externe \\
+Budgets & implémenté, testé & boucle, coût, saturation \\
+Keycloak, vérification JWT, rôles & implémenté, testé (e2e réel) & usurpation, élévation \\
+Cookies HttpOnly, SameSite, CSRF & implémenté, testé & vol de session, CSRF \\
+Audit append-only chaîné & implémenté, testé & répudiation, altération \\
+Ancrage externe de la tête de chaîne & décrit, non automatisé & réécriture complète \\
+Preuves EV-xxx et validateur & implémenté, testé & hallucination de preuves \\
+Approbation humaine (900 s, refus par défaut) & implémenté, testé & action non désirée \\
+\bottomrule
+\end{tabularx}
+\source{Réalisation personnelle. \enquote{Testé} renvoie aux tests automatisés décrits au \cref{chap:evaluation}.}
+\end{table}
+
+L'ensemble forme une défense en profondeur cohérente, dont la propriété centrale est que la
+sécurité ne dépend pas du bon comportement du LLM. Trois faiblesses subsistent néanmoins. La
+première est l'utilisation du flux par mot de passe, déprécié, pour l'authentification. La
+deuxième est l'absence d'ancrage externe automatisé de la chaîne d'audit. La troisième tient à la
+nature heuristique de la détection d'injection et de la pseudonymisation, qui reposent sur des
+motifs. À ces limites techniques s'ajoute une question de gouvernance : l'exécution automatique au
+niveau N2 par un compte de service déplace le contrôle humain vers la revue a posteriori. Ces
+mécanismes ont par ailleurs été validés par des tests automatisés et dans le laboratoire, pas par
+un audit de sécurité indépendant ni par des tests d'intrusion \avalider[audit de sécurité indépendant].
+
+\section{Conclusion}
+
+Ce chapitre a montré que la gouvernance de l'agent ne repose pas sur la confiance accordée au
+modèle, mais sur une architecture qui le contraint : une passerelle unique appliquant une
+politique déclarative, des niveaux d'autonomie plafonnés, des budgets, une encapsulation et une
+détection des contenus non fiables, une pseudonymisation des données envoyées à un service
+externe, une authentification déléguée à Keycloak avec vérification rigoureuse des jetons, et une
+traçabilité vérifiable reliant chaque affirmation à une preuve et chaque preuve à un journal
+chaîné. Le chapitre suivant présente l'interface par laquelle l'analyste exerce ce contrôle.

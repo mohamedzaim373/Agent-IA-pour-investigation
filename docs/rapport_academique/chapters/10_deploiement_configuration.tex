@@ -1,0 +1,332 @@
+% =============================================================================
+% Chapitre 9 — Déploiement et configuration
+% =============================================================================
+\chapter{Déploiement et configuration}\label{chap:deploiement}
+
+\section{Introduction}
+
+Ce chapitre décrit la mise en service de la plateforme dans l'architecture cible : Wazuh installé
+dans une machine virtuelle, la plateforme exécutée sur le PC hôte. Il s'appuie sur
+\fichier{docker-compose.yml}, \fichier{.env.example}, \fichier{docs/laboratoire.md} et
+\fichier{docs/chaine\_automatique.md}. Conformément aux règles de ce mémoire, aucune valeur secrète
+n'est reproduite : les mots de passe, clés et jetons sont désignés par des emplacements de la forme
+\code{<à\_définir>}. Les procédures décrites ici n'ont pas toutes été exécutées sur la machine de
+l'utilisateur ; elles sont signalées comme telles lorsque c'est le cas.
+
+\section{Prérequis matériels et logiciels}
+
+\paragraph{Matériel.} La documentation du laboratoire évalue les besoins à environ 6~Go de mémoire
+pour un Wazuh tout-en-un (4~Go en configuration réduite, indexeur limité à 2~Go de tas Java) et à 8
+à 12~Go pour l'hôte Docker lorsque tous les profils sont actifs. Pour la configuration minimale
+retenue ici (VM Wazuh et plateforme sans Ollama ni MISP), 16~Go de mémoire sur le PC hôte constituent
+un minimum raisonnable ; 8~Go seraient insuffisants pendant la construction de l'index de la base de
+connaissances. Aucun GPU n'est requis : les modèles BGE et MiniLM s'exécutent sur CPU, et le LLM est
+consommé par API (Groq) ou remplacé par le moteur hors ligne. Un modèle local via Ollama nécessiterait
+en revanche une mémoire supplémentaire importante.
+
+\paragraph{Logiciels.} Sur le PC hôte : Docker Engine et le greffon Docker Compose (sous Lubuntu ou
+toute distribution Ubuntu, paquets \code{docker-ce} et \code{docker-compose-plugin} du dépôt Docker,
+ou \code{docker.io} et \code{docker-compose-v2} des dépôts Ubuntu), Git, et un hyperviseur
+(VirtualBox ou VMware) pour la VM Wazuh. L'exécution sans Docker requiert Python~3.12 et, pour
+reconstruire l'interface, Node.js~22. Dans la VM : une distribution Ubuntu Server et Wazuh~4.x
+\autocite{wazuhcomponents}.
+
+\section{Installation des dépendances}
+
+L'image de la plateforme est construite en deux étapes (\fichier{Dockerfile}) : une étape
+\code{node:22-slim} compile l'interface React, puis une étape \code{python:3.12-slim} installe les
+dépendances Python (\fichier{requirements.txt}), copie l'interface compilée dans
+\fichier{app/static} et expose le port 8000. Les modèles d'embeddings et de reranking sont
+téléchargés au premier démarrage dans un volume (\code{models}) et réutilisés ensuite.
+
+Pour une exécution sans Docker, l'installation se résume à \code{pip install -r requirements.txt},
+suivie de \code{npm ci \&\& npm run build} dans \fichier{frontend/} si l'interface doit être
+reconstruite. Le corpus normalisé de la base de connaissances étant versionné, il n'est pas
+nécessaire de relancer la collecte des sources ; seule l'indexation est exécutée au démarrage.
+
+\section{Configuration de Wazuh}
+
+La configuration côté Wazuh comporte cinq opérations, décrites dans \fichier{docs/laboratoire.md}.
+\begin{enumerate}
+  \item \textbf{Règles du laboratoire.} Copier \fichier{lab/wazuh/local\_rules.xml} dans
+  \fichier{/var/ossec/etc/rules/local\_rules.xml} pour disposer des règles 100200 à 100242.
+  \item \textbf{Archives.} Activer \code{logall\_json} dans \fichier{ossec.conf} et les archives dans
+  Filebeat, puis créer le modèle d'index \code{wazuh-archives-*}. Sans les archives, l'agent ne voit
+  que les alertes et ne peut pas reconstituer le contexte (événements de processus, connexions) ni
+  vérifier une corrélation sur les événements bruts.
+  \item \textbf{Intégration.} Copier le script \fichier{lab/wazuh/integrations/custom-ai-investigator}
+  dans \fichier{/var/ossec/integrations/} (propriétaire \code{root:wazuh}, droits 750) et ajouter le
+  bloc \code{<integration>} : URL du webhook
+  \code{http://<IP\_HOTE>:8000/api/alerts/wazuh}, clé égale à \code{WEBHOOK\_TOKEN}, format JSON.
+  \item \textbf{Compte de lecture.} Créer dans l'indexeur un utilisateur en lecture seule sur
+  \code{wazuh-alerts-*}, \code{wazuh-archives-*} et \code{wazuh-states-vulnerabilities-*}, plutôt
+  que d'utiliser le compte \code{admin} : l'agent n'a besoin que de lire (principe GP-01).
+  \item \textbf{Redémarrage.} Redémarrer \code{wazuh-manager} et \code{filebeat}.
+\end{enumerate}
+
+\begin{attention}[title={Point d'attention : filtre de l'intégration}]
+L'extrait fourni dans \fichier{lab/wazuh/ossec.conf} limite l'intégration aux règles
+\code{100200,100210,100220,100230}. Les alertes de S6 (règles 5760, 5763, 5715, 100240 à 100242) et,
+plus généralement, toute alerte d'une autre règle ne sont donc pas transmises par le webhook. En mode
+\code{BACKEND=live}, elles sont tout de même relevées par l'interrogation périodique de l'indexeur
+(\code{PIPELINE\_POLL\_S}, 30~s par défaut). Pour une transmission immédiate de toutes les alertes
+significatives, le filtre \code{<rule\_id>} devrait être remplacé par un seuil de niveau
+(\code{<level>5</level>}), cohérent avec \code{PIPELINE\_MIN\_LEVEL}.
+\end{attention}
+
+\section{Communication entre la VM et le PC hôte}
+
+La plateforme et Wazuh communiquent dans les deux sens (\cref{fig:deploiement}) : le gestionnaire
+Wazuh envoie les alertes au webhook de la plateforme (port 8000 du PC hôte), et la plateforme
+interroge l'indexeur Wazuh (port 9200 de la VM) pour relever les alertes et rechercher dans les
+archives. La VM doit donc être placée sur un réseau qui permette ces échanges : un réseau
+\enquote{host-only} (par exemple 192.168.56.0/24, comme dans le laboratoire) ou un réseau ponté. Si
+un pare-feu est actif sur le PC hôte, le port 8000 doit être ouvert pour la VM
+(\code{sudo ufw allow 8000/tcp} sous Ubuntu). Les échanges avec l'indexeur se font en HTTPS avec le
+certificat auto-signé de Wazuh, d'où \code{WAZUH\_VERIFY\_TLS=false} en laboratoire ; en production,
+le certificat de l'autorité interne devrait être installé et la vérification activée.
+
+Deux adresses doivent être cohérentes : \code{WAZUH\_INDEXER\_URL} (adresse de la VM vue depuis
+l'hôte) et l'URL du webhook dans \fichier{ossec.conf} (adresse de l'hôte vue depuis la VM). La
+vérification la plus simple consiste à interroger l'indexeur depuis l'hôte
+(\code{curl -k -u <utilisateur> https://<IP\_VM>:9200}) et le service depuis la VM
+(\code{curl http://<IP\_HOTE>:8000/api/health}).
+
+\section{Déploiement Docker Compose}
+
+Le fichier \fichier{docker-compose.yml} définit deux services démarrés par défaut et six profils
+optionnels (\cref{tab:compose}).
+
+\begin{table}[H]
+\centering
+\caption{Services et profils Docker Compose}\label{tab:compose}
+\small
+\begin{tabularx}{\linewidth}{@{}l l l X@{}}
+\toprule
+\textbf{Service} & \textbf{Image} & \textbf{Port hôte} & \textbf{Rôle} \\
+\midrule
+\code{app} & \code{ai-investigator:1.0} (construite) & 8000 & API, interface, agent, chaîne \\
+\code{keycloak} & \code{keycloak:26.5.0} & 8081 & fournisseur d'identité \\
+\midrule
+\code{qdrant} (profil) & \code{qdrant/qdrant:v1.15.0} & 127.0.0.1:6333 & base vectorielle en mode serveur \\
+\code{postgres} (profil) & \code{postgres:16.6-alpine} & -- & base relationnelle \\
+\code{ollama} (profil) & \code{ollama/ollama:0.5.7} & 11434 & LLM local \\
+\code{glpi} (profil) & \code{glpi/glpi:latest} + MariaDB 10.11 & 8082 & ticketing \\
+\code{misp} (profil) & \code{misp-core:latest} + MariaDB, Valkey & 8443 & base d'IOC \\
+\bottomrule
+\end{tabularx}
+\source{\fichier{docker-compose.yml}.}
+\end{table}
+
+Le démarrage minimal s'effectue par :
+\begin{lstlisting}[style=code,language=bash]
+git clone -b claude/claude-code-identification-f35zxd <URL_DU_DEPOT>
+cd Agent-IA-pour-investigation
+cp .env.example .env          # puis renseigner les valeurs (section 9.13)
+docker compose up -d --build  # app (:8000) + keycloak (:8081)
+docker compose --profile glpi up -d      # optionnel : GLPI (:8082)
+docker compose --profile qdrant up -d    # optionnel : Qdrant serveur
+\end{lstlisting}
+
+Deux remarques de reproductibilité s'imposent. Les images GLPI et MISP sont référencées par
+l'étiquette \code{latest}, ce qui ne garantit pas qu'un déploiement ultérieur utilise la même
+version ; il serait préférable de les figer, comme c'est le cas pour Keycloak, Qdrant, PostgreSQL et
+Ollama. Keycloak est lancé en mode \code{start-dev} avec sa base H2 intégrée : ce mode convient au
+laboratoire, mais un déploiement de production exige le mode \code{start}, une base PostgreSQL et
+HTTPS.
+
+\section{Configuration du backend}
+
+La configuration du backend est entièrement portée par des variables d'environnement, lues par
+\fichier{config/settings.py}, et par deux fichiers YAML versionnés : \fichier{config/policy.yaml}
+(politique de l'agent, \cref{chap:securite}) et \fichier{config/analysts.yaml} (rôles). Le choix du
+backend (\code{BACKEND=simulation} ou \code{live}) détermine si les alertes et journaux proviennent
+des scénarios rejoués ou de l'indexeur Wazuh. La base de données est SQLite par défaut
+(\code{DB\_URL} vide) ; le profil \code{postgres} et une valeur \code{DB\_URL} de la forme
+\code{postgresql+psycopg://\ldots} permettent de passer à PostgreSQL. Le support PostgreSQL est
+implémenté, mais son test automatisé a été ignoré faute de serveur dans l'environnement de
+développement \avalider[exécution sur PostgreSQL].
+
+\section{Configuration du frontend}
+
+L'interface ne nécessite aucune configuration propre : elle est compilée dans l'image et servie par
+FastAPI sous la même origine que l'API (\code{/api}), ce qui évite toute configuration CORS. L'adresse
+de l'API peut être modifiée dans les paramètres de l'interface pour piloter un autre service, à
+condition que celui-ci autorise l'origine (\code{CORS\_ORIGINS}). Pour le développement, le serveur
+Vite (\code{npm run dev}, port 5173) relaie les appels à l'API.
+
+\section{Configuration du moteur LLM}
+
+Le fournisseur est choisi par \code{LLM\_PROVIDER} : \code{groq} (défaut de \fichier{.env.example}),
+\code{ollama} ou \code{offline}. Avec Groq \autocite{groqdocs}, il faut une clé \code{GROQ\_API\_KEY}
+(gratuite, créée sur la console Groq) ; le modèle par défaut est
+\code{llama-3.3-70b-versatile}. Sans clé, la plateforme bascule automatiquement sur le moteur hors
+ligne et l'indique dans l'interface. Avec Ollama \autocite{ollamadocs}, \code{OLLAMA\_URL} pointe vers
+le serveur (\code{http://ollama:11434} avec le profil Docker) et \code{OLLAMA\_MODEL} désigne le
+modèle (\code{qwen2.5:7b-instruct} par défaut), qui doit avoir été téléchargé au préalable. La
+température est fixée à 0 pour limiter la variabilité, et \code{LLM\_TIMEOUT\_S} borne la durée d'un
+appel. La pseudonymisation des prompts envoyés à Groq est activée par la politique
+(\code{pseudonymize\_for\_external\_llm}) et utilise \code{PSEUDONYM\_SECRET}, qu'il est recommandé
+de générer aléatoirement.
+
+\section{Configuration de Qdrant}
+
+La base de connaissances est activée par \code{KB\_ENABLED=true} et indexée automatiquement au
+démarrage (\code{KB\_AUTO\_INDEX=true}). Par défaut, Qdrant fonctionne en mode embarqué
+(\code{KB\_QDRANT\_PATH}) ; avec le profil \code{qdrant}, on renseigne
+\code{KB\_QDRANT\_URL=http://qdrant:6333}. Les modèles sont désignés par \code{KB\_EMBEDDING\_MODEL}
+et \code{KB\_RERANKER\_MODEL} ; les valeurs \code{lsa} et \code{lexical} permettent un fonctionnement
+sans téléchargement, avec une qualité de recherche moindre. La première indexation prend environ
+30~minutes sur quatre cœurs ; pendant ce temps, la recherche fonctionne en mode BM25 de secours. Le
+téléchargement des modèles nécessite un accès à Hugging Face au premier démarrage.
+
+\section{Configuration de Keycloak}
+
+Keycloak importe le realm \code{soc} au démarrage. Trois variables sont obligatoires :
+\code{KEYCLOAK\_ADMIN\_PASSWORD} (console d'administration), \code{SOC\_DEMO\_PASSWORD} (mot de passe
+initial des comptes de démonstration, 12~caractères au moins) et, si l'application est consultée
+depuis une autre machine, \code{KEYCLOAK\_URL} et \code{SOC\_APP\_URL} avec l'adresse IP de l'hôte au
+lieu de \code{localhost}. \code{KEYCLOAK\_URL} est l'émetteur des jetons : il doit être identique
+pour le navigateur et pour le service, faute de quoi la vérification de l'émetteur échoue. Le fichier
+\fichier{.env.example} contient des valeurs d'exemple pour les deux mots de passe ; elles doivent
+impérativement être remplacées avant toute utilisation en dehors d'un poste de développement. En
+production, les comptes de démonstration doivent être supprimés et les analystes créés dans
+Keycloak avec le rôle approprié du client \code{soc-investigator}.
+
+\section{Configuration du ticketing}
+
+Le ticketing est interne par défaut (\code{TICKETING=internal}). Pour GLPI \autocite{glpidocs}, la
+procédure documentée dans \fichier{docs/chaine\_automatique.md} est la suivante : activer l'API REST
+dans GLPI (\emph{Configuration > Générale > API}), créer un client API pour obtenir l'App-Token,
+générer le jeton d'API distant d'un compte technicien (\emph{Mes préférences}), puis renseigner
+\code{TICKETING=glpi}, \code{GLPI\_URL} (sans \fichier{/apirest.php}), \code{GLPI\_APP\_TOKEN},
+\code{GLPI\_USER\_TOKEN}, ainsi que, si nécessaire, l'entité, la catégorie ITIL et le groupe
+technicien. En cas d'indisponibilité de GLPI, le ticket est conservé localement et sa synchronisation
+retentée toutes les deux minutes. Cette intégration n'a été testée que contre un serveur GLPI simulé
+\avalider[création de tickets dans un GLPI réel].
+
+\section{Variables d'environnement}
+
+Le \cref{tab:variables} récapitule les variables principales. Les valeurs par défaut indiquées sont
+celles du code ou de \fichier{.env.example} ; les secrets n'ont pas de valeur dans ce tableau.
+
+\begin{longtable}{@{}p{4.6cm} p{3.3cm} p{6.6cm}@{}}
+\caption{Principales variables d'environnement}\label{tab:variables}\\
+\toprule
+\textbf{Variable} & \textbf{Défaut} & \textbf{Rôle} \\
+\midrule
+\endfirsthead
+\toprule
+\textbf{Variable} & \textbf{Défaut} & \textbf{Rôle} \\
+\midrule
+\endhead
+\bottomrule
+\endfoot
+\multicolumn{3}{@{}l}{\textit{Sources}} \\
+\code{BACKEND} & \code{simulation} & \code{live} pour lire Wazuh \\
+\code{WAZUH\_INDEXER\_URL} & -- & \code{https://<IP\_VM>:9200} \\
+\code{WAZUH\_USER}, \code{WAZUH\_PASSWORD} & secret & compte de lecture de l'indexeur \\
+\code{WAZUH\_VERIFY\_TLS} & \code{false} & vérification du certificat \\
+\code{WEBHOOK\_TOKEN} & secret & secret partagé avec l'intégration Wazuh \\
+\midrule
+\multicolumn{3}{@{}l}{\textit{Chaîne automatique}} \\
+\code{PIPELINE\_ENABLED} & \code{true} & active la chaîne \\
+\code{PIPELINE\_MIN\_LEVEL} & 5 & niveau minimal pour ouvrir un incident \\
+\code{PIPELINE\_WINDOW\_MIN} & 30 & fenêtre de corrélation (min) \\
+\code{PIPELINE\_QUIET\_S} & 45 & silence avant investigation (s) \\
+\code{PIPELINE\_MAX\_HOLD\_S} & 300 & attente maximale (s) \\
+\code{PIPELINE\_URGENT\_LEVEL} & 12 & niveau déclenchant une investigation rapide \\
+\code{PIPELINE\_POLL\_S} & 30 & relève de l'indexeur (0 = webhook seul) \\
+\code{PIPELINE\_MAX\_PARALLEL} & 2 & investigations simultanées \\
+\code{PIPELINE\_AUTONOMY} & \code{N2} & niveau des investigations automatiques \\
+\midrule
+\multicolumn{3}{@{}l}{\textit{LLM et confidentialité}} \\
+\code{LLM\_PROVIDER} & \code{groq} & \code{groq}, \code{ollama}, \code{offline} \\
+\code{GROQ\_API\_KEY} & secret & clé Groq \\
+\code{GROQ\_MODEL} & \code{llama-3.3-70b-versatile} & modèle Groq \\
+\code{OLLAMA\_URL}, \code{OLLAMA\_MODEL} & \code{qwen2.5:7b-instruct} & serveur et modèle locaux \\
+\code{PSEUDONYM\_SECRET} & secret & clé HMAC des pseudonymes \\
+\midrule
+\multicolumn{3}{@{}l}{\textit{Base de connaissances et TI}} \\
+\code{KB\_ENABLED}, \code{KB\_AUTO\_INDEX} & \code{true} & activation et indexation au démarrage \\
+\code{KB\_QDRANT\_URL} & -- & Qdrant serveur (sinon embarqué) \\
+\code{KB\_EMBEDDING\_MODEL} & \code{BAAI/bge-small-en-v1.5} & modèle dense \\
+\code{KB\_RERANKER\_MODEL} & \code{Xenova/ms-marco-MiniLM-L-6-v2} & reranker \\
+\code{VT\_API\_KEY}, \code{ABUSEIPDB\_API\_KEY} & secret & TI externe \\
+\code{ABUSECH\_AUTH\_KEY}, \code{NVD\_API\_KEY} & secret & abuse.ch, NVD (facultative) \\
+\code{MISP\_URL}, \code{MISP\_KEY} & secret & base d'IOC \\
+\midrule
+\multicolumn{3}{@{}l}{\textit{Authentification}} \\
+\code{AUTH\_MODE} & \code{keycloak} & \code{keycloak}, \code{mixed}, \code{token} \\
+\code{KEYCLOAK\_URL} & \code{http://localhost:8081} & émetteur des jetons \\
+\code{KEYCLOAK\_REALM}, \code{KEYCLOAK\_CLIENT\_ID} & \code{soc}, \code{soc-investigator} & realm et client \\
+\code{KEYCLOAK\_ADMIN\_PASSWORD} & secret & console d'administration \\
+\code{SOC\_DEMO\_PASSWORD} & secret & comptes de démonstration \\
+\code{COOKIE\_SECURE} & \code{false} & \code{true} sous HTTPS \\
+\midrule
+\multicolumn{3}{@{}l}{\textit{Ticketing}} \\
+\code{TICKETING} & \code{internal} & \code{internal} ou \code{glpi} \\
+\code{GLPI\_URL} & -- & instance GLPI \\
+\code{GLPI\_APP\_TOKEN}, \code{GLPI\_USER\_TOKEN} & secret & jetons de l'API GLPI \\
+\end{longtable}
+
+Le fichier \fichier{.env} contenant ces secrets est exclu du dépôt par \fichier{.gitignore} ; il ne
+doit jamais être versionné ni partagé.
+
+\section{Démarrage de la plateforme}
+
+Au premier démarrage, le service crée la base de données et ses déclencheurs d'audit, charge la
+politique et les rôles, démarre la chaîne automatique, et lance en tâche de fond la construction de
+l'index de la base de connaissances (après téléchargement des modèles). L'interface est accessible
+sur \code{http://<IP\_HOTE>:8000} ; la connexion se fait avec une adresse de démonstration (par
+exemple \code{jdupont@lab.local}) et le mot de passe défini par \code{SOC\_DEMO\_PASSWORD}. Un
+jeton de service pour les scripts peut être créé en mode \code{mixed} par
+\code{python -m scripts.create\_token <analyste>}.
+
+\section{Vérification des services}
+
+Trois niveaux de vérification sont disponibles. La route \code{GET /api/health} indique l'état du
+service, le backend, le mode d'authentification et le moteur LLM ; \code{GET /api/health/connectors}
+teste chaque connecteur (base de données, Wazuh, MISP, VirusTotal, AbuseIPDB, ATT\&CK, base de
+connaissances, KEV/NVD) et mesure sa latence. Dans l'interface, la page \enquote{Paramètres}
+(\cref{fig:ecran-parametres}) présente le même test, et la page \enquote{Base de connaissances}
+(\cref{fig:ecran-kb}) l'état de l'index. Enfin, un test fonctionnel complet consiste à déclencher une
+alerte dans la VM (ou à rejouer un scénario en mode simulation) et à vérifier dans le centre
+d'opérations qu'elle produit un incident, une investigation et un ticket.
+
+\section{Diagnostic et résolution des problèmes}
+
+Le \cref{tab:diagnostic} recense les problèmes les plus probables et leur résolution, d'après la
+documentation et les difficultés rencontrées pendant le développement.
+
+\begin{table}[H]
+\centering
+\caption{Diagnostic des problèmes courants}\label{tab:diagnostic}
+\small
+\begin{tabularx}{\linewidth}{@{}X X@{}}
+\toprule
+\textbf{Symptôme} & \textbf{Cause probable et résolution} \\
+\midrule
+Connecteur Wazuh \enquote{hors ligne} & adresse ou identifiants de l'indexeur incorrects, port 9200 inaccessible depuis l'hôte, certificat refusé (\code{WAZUH\_VERIFY\_TLS}) \\
+Aucune alerte reçue par le webhook & port 8000 fermé par le pare-feu de l'hôte, URL du webhook erronée, \code{WEBHOOK\_TOKEN} différent de \code{<api\_key>}, règle non incluse dans le filtre \code{<rule\_id>} \\
+Connexion refusée malgré un mot de passe correct & \code{KEYCLOAK\_URL} différente entre navigateur et service (émetteur), compte verrouillé après 5 échecs \\
+Recherche lente ou \enquote{mode de secours} & index en construction (environ 30~min) ou modèles non téléchargés (accès à Hugging Face) \\
+Erreur de verrou Qdrant & plusieurs processus sur le Qdrant embarqué : utiliser le profil \code{qdrant} \\
+Rapports \enquote{LLM règles} & \code{GROQ\_API\_KEY} absente ou invalide : la plateforme bascule sur le moteur hors ligne \\
+Connecteurs abuse.ch inactifs & \code{ABUSECH\_AUTH\_KEY} absente (obligatoire depuis 2025) \\
+Tickets non synchronisés & GLPI injoignable ou jetons invalides : ticket conservé localement, nouvelle tentative toutes les 2~min \\
+\bottomrule
+\end{tabularx}
+\source{Réalisation personnelle, d'après la documentation du projet.}
+\end{table}
+
+\section{Conclusion}
+
+Le déploiement repose sur deux machines, la VM Wazuh et le PC hôte, reliées dans les deux sens par
+le webhook et par l'interrogation de l'indexeur. Docker Compose démarre la plateforme et Keycloak en
+une commande, avec des profils pour les services optionnels, et toute la configuration passe par des
+variables d'environnement et des fichiers versionnés. Plusieurs points restent à durcir avant une
+utilisation en production : HTTPS et cookies sécurisés, Keycloak en mode production, vérification
+des certificats de l'indexeur, images figées, compte de lecture dédié dans Wazuh, et élargissement
+du filtre de l'intégration. Le dernier chapitre propose une discussion critique de l'ensemble du
+travail.

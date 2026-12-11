@@ -1,0 +1,291 @@
+% =============================================================================
+% Chapitre 10 — Discussion critique et perspectives
+% =============================================================================
+\chapter{Discussion critique et perspectives}\label{chap:discussion}
+
+\section{Introduction}
+
+Les chapitres précédents ont décrit ce qui a été conçu, réalisé et mesuré. Ce dernier chapitre prend
+du recul : il confronte les résultats aux objectifs fixés en introduction, identifie les apports
+techniques et scientifiques du travail, en discute les limites avec franchise, et propose des
+perspectives réalistes. L'objectif n'est pas de défendre la solution, mais d'en donner une
+évaluation qui permette au lecteur, et à un éventuel successeur, de savoir ce sur quoi il peut
+s'appuyer et ce qui reste à démontrer.
+
+\section{Bilan des objectifs}
+
+Le \cref{tab:bilan-objectifs} reprend les objectifs O1 à O7 de l'introduction générale et indique
+leur degré d'atteinte, en distinguant ce qui est réalisé et vérifié de ce qui est réalisé mais non
+validé en conditions réelles.
+
+\begin{table}[H]
+\centering
+\caption{Bilan des objectifs du projet}\label{tab:bilan-objectifs}
+\small
+\begin{tabularx}{\linewidth}{@{}l X l X@{}}
+\toprule
+\textbf{Obj.} & \textbf{Énoncé résumé} & \textbf{Atteinte} & \textbf{Commentaire} \\
+\midrule
+O1 & Recevoir les alertes en temps réel et les regrouper en incidents & atteint (simulé) & webhook, relève de l'indexeur et regroupement implémentés ; S6 : 19 alertes, 1 incident ; non démontré sur un Wazuh réel \\
+O2 & Agent qui planifie, appelle des outils et révise son plan & atteint (moteur à règles) & graphe LangGraph complet et testé ; aucune campagne avec un LLM \\
+O3 & Base de connaissances et recherche hybride & atteint & 15\,827 documents ; Recall@5 = 1,00 sur 36 requêtes ; règle exacte retrouvée pour 6/6 alertes \\
+O4 & Enrichissement par la Threat Intelligence & partiellement & connecteurs implémentés et testés avec des doubles ; KEV et NVD exploités ; services réels non évalués faute de clés \\
+O5 & Passerelle, niveaux, budgets, validation humaine, traçabilité & atteint & testés automatiquement ; N3 volontairement non implémenté ; ancrage externe de l'audit manuel \\
+O6 & Interface authentifiée mise à jour en temps réel & atteint & Keycloak, SSE, 14/14 tests de connexion ; tickets GLPI testés sur un faux serveur uniquement \\
+O7 & Évaluation sur des scénarios reproductibles & partiellement & six scénarios simulés et tests automatisés ; pas de laboratoire réel ni d'évaluation par des analystes \\
+\bottomrule
+\end{tabularx}
+\source{Réalisation personnelle.}
+\end{table}
+
+En synthèse, les objectifs de conception et de réalisation sont atteints, et l'architecture
+fonctionne de bout en bout. Les objectifs qui dépendent d'un environnement réel (Wazuh alimenté par
+des attaques, LLM, services de TI, GLPI, analystes) ne sont que partiellement atteints : la plateforme est prête pour
+ces validations, mais elles n'ont pas été conduites.
+
+\section{Contributions techniques}
+
+Les contributions techniques du projet sont les suivantes :
+\begin{itemize}
+  \item une \textbf{chaîne automatique complète} reliant Wazuh, un agent d'investigation et un
+  système de ticketing, avec regroupement temporel des alertes, reprise après redémarrage,
+  réouverture d'incident et synchronisation différée ;
+  \item un \textbf{agent d'investigation orchestré par LangGraph} \autocite{langgraphdocs}, dont le
+  cycle qualifier--planifier--agir--observer--conclure--valider est explicite, borné et observable ;
+  \item une \textbf{base de connaissances hybride} multi-sources (Wazuh, ATT\&CK, Sigma, NIST,
+  Elastic, Splunk), avec une tokenisation adaptée aux identifiants de sécurité, un routage des
+  identifiants exacts et une récupération guidée par l'alerte ;
+  \item une \textbf{passerelle de sécurité} appliquant une politique déclarative à chaque appel
+  d'outil, indépendamment du modèle ;
+  \item un \textbf{modèle de preuves vérifiable} reliant chaque affirmation à une preuve, chaque
+  preuve à une entrée d'audit, et chaque entrée à une chaîne SHA-256 vérifiable côté serveur et côté
+  navigateur ;
+  \item une \textbf{corrélation vérifiée sur les événements bruts}, qui ne se contente pas de
+  rapprocher des alertes mais contrôle la séquence (source, compte, ordre, attribution des commandes) ;
+  \item une \textbf{interface de supervision temps réel} qui rend visibles le raisonnement de
+  l'agent, ses preuves et la politique qui le contraint ;
+  \item un \textbf{laboratoire reproductible} (règles, intégration, scénarios avec vérité terrain,
+  outil d'évaluation) et une suite de tests couvrant les propriétés de sécurité.
+\end{itemize}
+
+\section{Contributions scientifiques}
+
+Sans prétendre à une contribution de recherche au sens strict, le travail apporte trois éléments
+d'intérêt scientifique. Premièrement, une \emph{mesure empirique}, sur un corpus de sécurité réel de
+près de 16\,000 documents, de la complémentarité entre recherche lexicale et sémantique : les échecs
+des deux méthodes sont disjoints (reformulations pour BM25, identifiants exacts pour la recherche
+dense), ce qui confirme dans ce domaine les observations faites sur des bancs d'essai généralistes
+\autocite{thakur2021beir}. Deuxièmement, une \emph{architecture de confinement} d'un agent LLM, où la
+sécurité ne dépend pas du comportement du modèle, mise en œuvre et testée dans un cas d'usage
+concret, en réponse aux risques d'injection indirecte \autocite{greshake2023indirect} et d'agence
+excessive \autocite{owasptop10llm}. Troisièmement, une \emph{méthode d'évaluation} des
+investigations qui sépare la justesse du verdict, la qualité du rattachement ATT\&CK, la complétude de
+la chronologie, l'ancrage des affirmations et la sûreté, et qui distingue explicitement l'évaluation
+de la recherche documentaire de celle des investigations.
+
+\section{Avantages de la solution}
+
+La solution présente plusieurs avantages par rapport à une investigation manuelle ou à l'usage
+direct d'un assistant conversationnel. Elle traite chaque incident immédiatement, sans attendre la
+disponibilité d'un analyste, et livre un dossier structuré plutôt qu'une alerte brute. Elle rend son
+raisonnement inspectable : plan, appels, preuves, hypothèses écartées. Elle est indépendante du
+modèle (Groq, Ollama ou moteur hors ligne), ce qui évite l'enfermement chez un fournisseur et permet
+un fonctionnement entièrement local. Elle respecte la confidentialité par la pseudonymisation et
+l'interdiction d'exposer les observables internes. Enfin, elle reste sous contrôle humain : aucune
+action n'est exécutée, et toute conclusion est soumise à l'analyste.
+
+\section{Apports de l'architecture RAG}
+
+Le RAG apporte à l'agent une connaissance à jour et propre à l'environnement (règles Wazuh du
+laboratoire, version 18 d'ATT\&CK), il rend les sources citables et vérifiables, et il réduit le
+risque d'hallucination sur les descriptions de règles et de techniques. L'évaluation montre que la
+recherche hybride retrouve le document pertinent pour toutes les requêtes du jeu d'évaluation et que
+la récupération guidée par l'alerte retrouve systématiquement la règle exacte. Il faut toutefois
+souligner que l'apport du RAG à la \emph{qualité des investigations} n'a pas été isolé
+expérimentalement : la comparaison avec la version antérieure sans base de connaissances porte sur
+des ensembles de scénarios différents. Une ablation rigoureuse (mêmes scénarios, avec et sans base
+de connaissances, avec un LLM) reste à conduire.
+
+\section{Apports de l'agent IA}
+
+L'agent apporte la capacité d'enchaîner les étapes d'une investigation, de revoir son plan en
+fonction des observations et de conclure dans un budget borné. L'orchestration par un graphe d'états
+explicite plutôt que par une boucle libre rend son comportement prévisible et testable : chaque
+transition est conditionnée par une raison d'arrêt, un besoin de replanification ou un besoin de
+réparation. L'apport le plus significatif réside dans l'articulation entre l'agent et les
+mécanismes qui l'encadrent : le modèle peut proposer, mais la passerelle, le validateur et
+l'analyste décident. En revanche, la qualité du raisonnement d'un vrai LLM dans ce cadre n'a pas été
+mesurée ; les résultats de ce mémoire sont ceux d'un moteur à règles conçu comme référence.
+
+\section{Apports de la corrélation des alertes}
+
+La corrélation change l'unité de travail de l'analyste : il ne traite plus des alertes, mais des
+incidents. Le scénario S6 en donne la mesure : 19 alertes, dont plusieurs de niveau 3 à 5 qui
+auraient pu être ignorées isolément, forment un seul incident racontant une compromission. La
+vérification sur les événements bruts évite l'écueil d'une corrélation purement statistique : la
+conclusion \enquote{compromission probable} n'est émise que si la séquence est confirmée, et elle
+reste assortie de l'avertissement qu'une séquence ne prouve pas à elle seule une compromission. La
+corrélation reste cependant fondée sur des règles simples (entités partagées, fenêtre de temps,
+séquences connues), qui ne détecteraient pas une attaque lente ou répartie sur des entités sans
+lien apparent.
+
+\section{Apports de la gouvernance}
+
+La gouvernance est sans doute l'apport le plus solide du projet, parce qu'elle a été conçue pour ne
+pas dépendre de la qualité du modèle. Les niveaux d'autonomie, les budgets, la passerelle,
+l'audit chaîné et le modèle de preuves sont implémentés, testés, et visibles dans l'interface. Ils
+répondent directement aux recommandations de gestion des risques des systèmes d'IA
+\autocite{nistairmf} et aux risques identifiés pour les applications fondées sur des LLM
+\autocite{owasptop10llm}. Leur limite principale tient à ce qu'ils garantissent l'intégrité et la
+traçabilité des conclusions, mais pas leur justesse : une conclusion erronée correctement étayée
+reste possible, ce qui justifie le maintien de la validation humaine.
+
+\section{Limites techniques}
+
+Les principales limites techniques identifiées au cours de ce travail sont les suivantes.
+\begin{itemize}
+  \item \textbf{Moteur de référence.} Le moteur hors ligne ne reconnaît qu'un ensemble fini de
+  comportements, codés dans \fichier{agent/llm/offline.py} ; il ne généralise pas à des attaques non
+  prévues. Il recopie par ailleurs certaines recommandations en anglais.
+  \item \textbf{Authentification.} Le flux OAuth par mot de passe est déprécié \autocite{rfc9700} ;
+  Keycloak fonctionne en mode développement ; les cookies ne sont pas marqués \code{Secure} par
+  défaut ; une connexion réussie n'est pas journalisée dans l'audit de la plateforme.
+  \item \textbf{Heuristiques.} La détection d'injection et la pseudonymisation reposent sur des
+  motifs et peuvent être contournées ou produire des faux positifs.
+  \item \textbf{Audit.} L'ancrage externe de la tête de chaîne n'est pas automatisé.
+  \item \textbf{Base de connaissances.} Le modèle d'embeddings est anglophone ; les coefficients du
+  score final ont été fixés empiriquement ; deux indexations d'ATT\&CK coexistent
+  (\code{AttackRAG} et la collection \code{mitre\_attack}).
+  \item \textbf{Passage à l'échelle.} Qdrant embarqué n'accepte qu'un processus, SQLite est la base
+  par défaut, et la chaîne limite à deux investigations simultanées ; le comportement sous un flux
+  d'alertes important n'a pas été mesuré.
+  \item \textbf{Intégration Wazuh.} Le filtre de l'intégration fournie ne couvre que quatre règles ;
+  les autres alertes dépendent de la relève périodique de l'indexeur.
+\end{itemize}
+
+\section{Limites expérimentales}
+
+Les limites expérimentales, détaillées au \cref{chap:evaluation}, se résument ainsi : scénarios
+simulés rédigés par l'auteur, avec un risque de surajustement ; aucune campagne avec un LLM ; six
+scénarios dont un seul faux positif, sans portée statistique ; jeu de 36 requêtes pour la recherche,
+construit par l'auteur et uniquement en anglais ; aucune validation sur un Wazuh réel, sur GLPI ou
+sur PostgreSQL ; aucune évaluation par des analystes ; aucun test d'intrusion. Ces limites ne
+remettent pas en cause la validité de l'architecture, mais elles interdisent toute affirmation sur
+les performances opérationnelles de la plateforme.
+
+\section{Dépendances externes}
+
+La plateforme dépend de plusieurs services et projets externes, dont l'évolution peut l'affecter :
+l'API Groq (disponibilité, quotas de l'offre gratuite, conditions d'utilisation, modèles proposés),
+les API de TI (VirusTotal, AbuseIPDB, abuse.ch, dont l'accès est désormais soumis à une clé d'authentification,
+NVD), le téléchargement des modèles depuis Hugging Face au premier démarrage, et les dépôts de
+sources de la base de connaissances, dont les formats peuvent changer (ATT\&CK a profondément
+réorganisé ses tactiques dans sa version 18, en scindant \emph{Defense Evasion} en \emph{Stealth} et \emph{Defense Impairment}). Les licences des sources (en particulier l'Elastic
+License~2.0) conditionnent par ailleurs une éventuelle exploitation commerciale. Ces dépendances sont
+atténuées par des mécanismes de repli (moteur hors ligne, encodeur LSA, BM25 de secours, ticketing
+interne, cache de TI), mais elles doivent être suivies.
+
+\section{Incohérences relevées entre la documentation et le code}
+
+La règle de fiabilité de ce mémoire imposait de signaler les contradictions entre la documentation
+et le code. Le \cref{tab:incoherences} recense celles qui ont été relevées ; aucune ne remet en cause
+le fonctionnement de la plateforme, mais elles devraient être corrigées dans la documentation.
+
+\begin{table}[H]
+\centering
+\caption{Incohérences relevées entre la documentation et le code}\label{tab:incoherences}
+\small
+\begin{tabularx}{\linewidth}{@{}l X X@{}}
+\toprule
+\textbf{Source} & \textbf{Affirmation} & \textbf{Constat dans le code ou les résultats} \\
+\midrule
+\fichier{docs/RESUME\_PROJET.md} & les alertes de niveau faible sont \enquote{filtrées} & elles n'ouvrent pas d'incident mais peuvent rejoindre un incident existant (\fichier{app/pipeline.py}) \\
+\fichier{docs/interface.md} & les écrans sont actualisés \enquote{toutes les 2 s} & mise à jour par SSE, avec repli toutes les 10~s (\fichier{app/live.py}) \\
+\fichier{docs/evaluation.md} & ENF-05 : \enquote{API authentifiée par jeton} & authentification Keycloak par défaut ; jetons réservés aux modes \code{mixed} et \code{token} \\
+\fichier{docs/rag.md}, \fichier{evaluation.md} & 6 requêtes d'identifiants exacts (dense : 3/6) & 4 requêtes de type \code{exact} dans \fichier{docs/rag\_eval.json} (dense : 2/4) \\
+\fichier{docs/ecarts.md} & PostgreSQL \enquote{vérifié par} \code{test\_postgres} & test ignoré en l'absence de serveur PostgreSQL \\
+Écran \enquote{Évaluation} & scénarios \enquote{Atomic Red Team} & scénarios simulés générés par \fichier{build\_scenarios.py} \\
+Historique Git & un message de commit mentionne ATT\&CK \enquote{v19} & le jeu de données chargé est la version 18 (\code{enterprise-attack@2026-11-04}) \\
+\bottomrule
+\end{tabularx}
+\source{Réalisation personnelle, à partir de la confrontation des documents, du code et des résultats.}
+\end{table}
+
+\section{Comparaison avec les approches existantes}
+
+Le \cref{tab:comparaison-finale} reprend la comparaison du \cref{chap:etat-art} et y situe la
+solution réalisée.
+
+\begin{table}[H]
+\centering
+\caption{Positionnement de la solution par rapport aux approches existantes}\label{tab:comparaison-finale}
+\small
+\begin{tabularx}{\linewidth}{@{}X c c c c@{}}
+\toprule
+\textbf{Critère} & \textbf{Manuel} & \textbf{LLM seul} & \textbf{RAG simple} & \textbf{Solution} \\
+\midrule
+Traitement immédiat de chaque incident & non & oui & oui & oui \\
+Accès aux journaux réels & oui & non & non & oui (outils) \\
+Connaissance à jour et citable & variable & non & oui & oui \\
+Corrélation multi-alertes & oui & non & non & oui (vérifiée) \\
+Preuves vérifiables par affirmation & oui & non & partiel & oui \\
+Résistance à l'injection & s.o. & faible & faible & confinement \\
+Contrôle humain & total & faible & faible & approbations, validation \\
+Validation en conditions réelles & oui & -- & -- & \textbf{non démontrée} \\
+\bottomrule
+\end{tabularx}
+\source{Réalisation personnelle.}
+\end{table}
+
+Par rapport aux plateformes commerciales qui intègrent aujourd'hui des assistants IA aux outils SOC,
+la solution se distingue par son caractère ouvert, son indépendance vis-à-vis du modèle et la
+transparence de sa gouvernance ; elle n'en a évidemment ni la maturité, ni l'intégration, ni la
+validation à grande échelle. Aucune comparaison quantitative avec ces produits n'a été réalisée.
+
+\section{Perspectives d'amélioration}
+
+Les perspectives suivantes sont classées de la plus immédiate à la plus prospective.
+
+\paragraph{Évaluation sur un environnement réel.} La priorité est de déployer le laboratoire décrit
+au \cref{chap:deploiement}, de rejouer les scénarios par des actions réelles (Atomic Red Team,
+Hydra) et de comparer les verdicts à ceux obtenus en simulation, puis d'évaluer la plateforme sur
+des extraits des jeux LANL et CIC-IDS2017 à l'aide des convertisseurs existants.
+
+\paragraph{Comparaison de plusieurs LLM.} L'outil d'évaluation permet déjà de comparer les
+fournisseurs sur les mêmes indicateurs. Une campagne avec Groq (Llama~3.3~70B) et plusieurs modèles
+locaux via Ollama mesurerait l'apport réel d'un LLM, notamment sur le rattachement ATT\&CK, le taux
+de corrections du validateur et la résistance à l'injection de S5.
+
+\paragraph{Ablation du RAG.} Mesurer, à scénarios et modèle constants, la qualité des investigations
+avec et sans base de connaissances, et compléter l'évaluation de la recherche par un jeu de requêtes
+plus large, en français et en anglais, annoté par des analystes indépendants.
+
+\paragraph{Optimisation de la recherche.} Apprendre les coefficients du score final, évaluer un
+modèle d'embeddings multilingue, réduire la latence du reranking (modèle plus léger, mise en cache)
+et unifier les deux indexations d'ATT\&CK.
+
+\paragraph{Renforcement de la sécurité.} Passer au flux \emph{Authorization Code} avec PKCE,
+déployer Keycloak en mode production, servir l'application en HTTPS, journaliser les connexions
+réussies, automatiser l'ancrage externe de la chaîne d'audit et compléter la détection d'injection
+par un classifieur dédié, évalué sur un corpus d'injections variées.
+
+\paragraph{Extension de la corrélation.} Ajouter des séquences (mouvement latéral, exfiltration),
+une corrélation entre hôtes et une fenêtre adaptative, et exploiter les relations entre techniques
+d'ATT\&CK.
+
+\paragraph{Observabilité et passage à l'échelle.} Instrumenter la plateforme (métriques, traces),
+généraliser PostgreSQL et Qdrant en mode serveur, et mesurer le comportement sous un flux d'alertes
+réaliste.
+
+\paragraph{Intégration d'outils.} Ajouter des connecteurs (OTX, TheHive, EDR), puis, une fois la
+fiabilité établie, étudier le niveau N3 : actions de confinement réversibles, toujours soumises à
+l'approbation explicite d'un analyste.
+
+\section{Conclusion}
+
+Le projet atteint ses objectifs de conception et de réalisation : une plateforme fonctionnelle,
+cohérente et gouvernée, qui transforme des alertes Wazuh en incidents investigués et documentés. Ses
+points forts sont l'architecture de confinement de l'agent, le modèle de preuves et la recherche
+hybride. Sa principale faiblesse est d'ordre expérimental : la validation repose sur un laboratoire
+simulé et un moteur à règles. Les perspectives proposées visent d'abord à combler ce manque, avant
+d'étendre les fonctionnalités.

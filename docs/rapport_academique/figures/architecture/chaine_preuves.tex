@@ -1,0 +1,16 @@
+% Chaîne de justification : affirmation -> preuve -> audit -> chaîne SHA-256
+\begin{tikzpicture}[node distance=6mm and 7mm,font=\scriptsize,
+  ent/.style={draw=Bleu,fill=BleuClair,rounded corners=2pt,align=left,font=\scriptsize,text width=27mm,inner sep=3pt}]
+\node[ent] (a1) {\textbf{entrée \#41}\\prev = \code{9c1e\ldots}\\hash = \code{4be0\ldots}};
+\node[ent,right=of a1] (a2) {\textbf{entrée \#42}\\outil \code{search\_logs}\\result\_hash = \code{d71a\ldots}\\prev = \code{4be0\ldots}\\hash = \code{e83f\ldots}};
+\node[ent,right=of a2] (a3) {\textbf{entrée \#43}\\prev = \code{e83f\ldots}\\hash = \code{07c2\ldots}};
+\node[right=3mm of a3] (dots) {\ldots~\code{head\_hash}};
+\draw[fleche] (a1) -- (a2); \draw[fleche] (a2) -- (a3); \draw[fleche] (a3) -- (dots);
+\node[blocv,below=10mm of a2,text width=34mm] (ev) {\textbf{preuve EV-007}\\audit\_seq = 42, source, requête,\\\code{observed\_at}, extrait, empreinte};
+\node[blocp,left=10mm of ev,text width=30mm] (rp) {\textbf{rapport}\\chronologie : \enquote{connexion réussie à 10:04} [EV-007]};
+\node[bloco,right=10mm of ev,text width=30mm] (ck) {contrôle d'intégrité : empreinte du résultat = \code{result\_hash} de \#42};
+\draw[fleche] (rp) -- node[etiq,above]{cite} (ev);
+\draw[fleche] (ev) -- node[etiq,right]{audit\_seq} (a2);
+\draw[flechep] (ck) -- (ev);
+\node[etiq,below=1mm of a2,yshift=-1mm] {};
+\end{tikzpicture}

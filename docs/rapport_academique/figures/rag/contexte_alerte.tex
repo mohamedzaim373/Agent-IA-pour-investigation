@@ -1,0 +1,13 @@
+% Récupération guidée par l'alerte (KnowledgeBase.alert_context)
+\begin{tikzpicture}[node distance=4mm and 7mm,font=\scriptsize]
+\node[blocg,text width=24mm,minimum height=12mm] (a) {alerte Wazuh\\\code{rule.id}, \code{rule.mitre.id},\\plateforme};
+\node[bloc,text width=34mm,right=9mm of a,yshift=18mm] (r) {\textbf{1.} règle exacte, parentes\\(\code{if\_sid}, 3 niveaux), enfants, décodeur};
+\node[bloc,text width=34mm,below=of r] (t) {\textbf{2.} techniques de l'alerte et de la règle $\to$ fiches ATT\&CK exactes};
+\node[bloc,text width=34mm,below=of t] (dt) {\textbf{3.} détections équivalentes filtrées par technique (Sigma, Elastic, Splunk)};
+\node[bloc,text width=34mm,below=of dt] (p) {\textbf{4.} procédures et sections NIST filtrées par technique};
+\node[bloc,text width=34mm,below=of p] (v) {\textbf{5.} techniques voisines (sémantique, non rattachées)};
+\node[blocp,text width=26mm,right=9mm of dt,minimum height=16mm] (rk) {\textbf{6.} reranking de chaque liste\\références \code{[KB:doc\_id]}\\trace des étapes};
+\node[blocv,text width=24mm,right=8mm of rk,minimum height=16mm] (ctx) {contexte\\(\code{format\_context},\\$\le$ 6\,000 car.)};
+\foreach \n in {r,t,dt,p,v} {\draw[fleche] (a.east) -- (\n.west); \draw[fleche] (\n.east) -- (rk.west);}
+\draw[fleche] (rk) -- (ctx);
+\end{tikzpicture}

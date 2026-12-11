@@ -1,0 +1,348 @@
+% =====================================================================
+%  Chapitre 3 — Conception et architecture de la solution
+% =====================================================================
+\chapter{Conception et architecture de la solution}
+\label{chap:conception}
+
+\section{Introduction}
+
+Ce chapitre présente l'architecture de la plateforme telle qu'elle est implémentée dans le
+dépôt. Il part d'une vue globale, puis détaille l'architecture physique, logique et de
+déploiement, avant d'examiner chaque sous-système : backend, frontend, agent, RAG,
+connecteurs, sécurité et stockage. Les diagrammes de ce chapitre ont été établis à partir
+du code source (modules, routes et tables effectivement présents) et non à partir d'une
+architecture théorique.
+
+\section{Vue globale de l'architecture}
+
+L'architecture repose sur un principe structurant, énoncé dans
+\fichier{docs/architecture.md} et vérifiable dans le code : \emph{l'agent n'appelle jamais
+un connecteur directement}. Trois fonctions sont strictement séparées. Le
+\emph{raisonnement} est confié au graphe LangGraph et au LLM, qui n'ont aucun accès aux
+systèmes. L'\emph{exécution sous politique} est confiée à la passerelle, seul point
+d'entrée vers les connecteurs. La \emph{mémoire de preuves} n'accepte que des résultats
+déjà journalisés. Deux autres sources sont isolées : la base de connaissances, qui explique
+sans prouver, et la Threat Intelligence, interrogée par recherche exacte.
+
+La \cref{fig:archi-globale} représente cette architecture et sa répartition entre la
+machine virtuelle qui héberge Wazuh, le poste hôte qui héberge la plateforme et les
+services externes.
+
+\begin{figure}[htbp]
+\centering
+\resizebox{\linewidth}{!}{\input{figures/architecture/architecture_globale}}
+\caption{Architecture globale de la plateforme}
+\label{fig:archi-globale}
+\source{réalisation personnelle d'après \fichier{docs/architecture.md}, \fichier{docker-compose.yml} et le code source.}
+\end{figure}
+
+Ce découpage répond directement aux limites des LLM identifiées au
+\cref{chap:etat-art}. Puisque le modèle peut se tromper ou être manipulé, ce n'est pas lui
+qui décide de ce qui est exécuté ; puisque ses connaissances sont incomplètes, elles sont
+complétées par une base externe ; puisque ses affirmations peuvent être inventées, elles
+sont vérifiées contre des preuves dont l'origine est attestée par le journal d'audit.
+
+\section{Architecture physique et logique}
+
+\subsection{Architecture logique en couches}
+
+D'un point de vue logique, la plateforme s'organise en cinq couches :
+\begin{enumerate}[leftmargin=*]
+  \item une couche de \emph{présentation} : l'interface React, servie par FastAPI à la
+        racine du même service que l'API (une seule origine, un seul port) ;
+  \item une couche d'\emph{API et d'orchestration} : les routes REST sous \code{/api}, la
+        chaîne automatique (\code{IncidentEngine}), le gestionnaire d'exécutions
+        (\code{RunManager}), le bus d'événements et le flux SSE ;
+  \item une couche de \emph{raisonnement} : l'agent LangGraph, les prompts versionnés, les
+        clients LLM, le validateur de rapport et l'agent de corrélation ;
+  \item une couche de \emph{contrôle} : la passerelle, le moteur de politique, le
+        gestionnaire d'approbations, la détection d'injection, la pseudonymisation et le
+        journal d'audit ;
+  \item une couche d'\emph{accès aux données} : connecteurs Wazuh, MISP, TI externe,
+        vulnérabilités, simulation, et moteur de la base de connaissances.
+\end{enumerate}
+
+\subsection{Diagramme de composants}
+
+La \cref{fig:composants} détaille les principaux modules Python et leurs dépendances. Les
+flèches indiquent le sens des appels : l'application dépend de l'agent, l'agent dépend
+de la passerelle, la passerelle dépend des connecteurs et des moteurs de recherche. Aucune
+flèche ne relie directement l'agent aux connecteurs.
+
+\begin{figure}[htbp]
+\centering
+\resizebox{\linewidth}{!}{\input{figures/architecture/composants}}
+\caption{Diagramme de composants (modules Python)}
+\label{fig:composants}
+\source{réalisation personnelle d'après l'arborescence du dépôt.}
+\end{figure}
+
+\section{Architecture de déploiement}
+
+Le déploiement cible sépare trois zones, comme le montre la \cref{fig:deploiement}. La
+\emph{machine virtuelle Wazuh} héberge le gestionnaire, l'indexeur, le tableau de bord et
+le script d'intégration \fichier{custom-ai-investigator} qui transmet les alertes. Le
+\emph{PC hôte} exécute Docker Compose : le conteneur \code{app} (API, interface, Qdrant
+embarqué, SQLite, modèles d'embeddings) et le conteneur \code{keycloak} démarrent par
+défaut ; PostgreSQL, GLPI, Ollama, MISP et Qdrant en mode serveur sont des profils
+optionnels. Les \emph{services externes} (API Groq, services de TI, NVD) sont joints par
+Internet.
+
+\begin{figure}[htbp]
+\centering
+\resizebox{0.95\linewidth}{!}{\input{figures/architecture/deploiement}}
+\caption{Diagramme de déploiement}
+\label{fig:deploiement}
+\source{réalisation personnelle d'après \fichier{docker-compose.yml} et \fichier{docs/laboratoire.md}.}
+\end{figure}
+
+Les deux zones communiquent dans les deux sens. La VM pousse les alertes vers le port 8000
+du PC hôte (intégration Wazuh, en-tête \code{X-Webhook-Token}). Le PC hôte interroge
+l'indexeur de la VM sur le port 9200, en HTTPS, avec un compte que la documentation
+recommande de limiter à la lecture des index \code{wazuh-alerts-*} et
+\code{wazuh-archives-*}. Dans le laboratoire décrit par \fichier{docs/laboratoire.md}, ces
+échanges se font sur un réseau privé hôte (192.168.56.0/24).
+
+\section{Architecture Backend}
+
+Le backend est une application FastAPI unique (\fichier{app/api.py}, 741~lignes) qui
+assemble les services au démarrage et expose 68 routes déclarées sous \code{/api} (43 dans \fichier{app/api.py}, 13 dans \fichier{app/soc\_api.py}, 12 dans \fichier{app/kb\_api.py}). Le
+\cref{tab:modules-backend} décrit ses modules principaux.
+
+\begin{table}[htbp]
+\centering
+\caption{Modules principaux du backend}
+\label{tab:modules-backend}
+\small
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{4.6cm}X@{}}
+\toprule
+\textbf{Module} & \textbf{Responsabilité}\\
+\midrule
+\fichier{app/api.py} & Création de l'application, cycle de vie (démarrage de la chaîne, indexation de la base en tâche de fond), routes REST, flux SSE, données de référence\\
+\fichier{app/pipeline.py} & Moteur d'incidents : rattachement des alertes, regroupement, lancement des investigations, reprise après redémarrage, création et suivi des tickets\\
+\fichier{app/alerts.py} & File d'alertes : enregistrement, déduplication, filtres, synchronisation avec l'indexeur\\
+\fichier{app/run\_manager.py} & Exécution des investigations en arrière-plan, consignes de l'analyste, arrêt manuel, fil d'événements\\
+\fichier{app/ticketing.py} & Fournisseurs de tickets GLPI (API REST) et interne ; construction du ticket ; priorités\\
+\fichier{app/live.py} & Bus d'événements numérotés et générateur SSE\\
+\fichier{app/oidc.py}, \fichier{app/auth.py} & Validation des jetons Keycloak, sessions par cookies, rôles, protection CSRF\\
+\fichier{app/kb\_api.py} & Routes de la base de connaissances, de la TI structurée et de la corrélation\\
+\fichier{app/views.py}, \fichier{app/health.py} & Vues de lecture (investigations, preuves, chronologie) et état des connecteurs\\
+\fichier{app/evaluation\_service.py} & Campagnes d'évaluation sur les scénarios du laboratoire\\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Le choix de FastAPI tient à trois propriétés : la validation des entrées par des modèles
+Pydantic \cite{pydanticdocs}, la génération automatique de la documentation OpenAPI
+(\code{/api/docs}) et l'injection de dépendances, utilisée pour imposer l'authentification
+(\code{Depends(current\_analyst)}) sur chaque route protégée \cite{fastapidocs}. Les
+investigations, longues, s'exécutent dans des fils d'exécution d'arrière-plan : une route
+de lancement répond immédiatement par un code 202 et l'avancement est suivi par le flux
+temps réel.
+
+\section{Architecture Frontend}
+
+L'interface (\fichier{frontend/}) est une application monopage React \cite{reactdocs}
+écrite en TypeScript, construite avec Vite dans \fichier{app/static/} et servie par
+FastAPI. Elle utilise TanStack Router pour le routage typé, TanStack Query pour la gestion
+du cache des données serveur, Tailwind CSS pour la mise en forme et des composants
+shadcn/ui. Elle s'organise en :
+\begin{itemize}[leftmargin=*]
+  \item des \emph{routes} (\fichier{src/routes/}) : connexion, centre d'opérations,
+        incidents et détail, tickets, alertes, investigations et détail, approbations,
+        corrélation, base de connaissances, indicateurs, audit, politique, évaluation,
+        paramètres ;
+  \item des \emph{composants} applicatifs (\fichier{src/components/app/},
+        \fichier{soc/}, \fichier{investigation/}) : coque de l'application, jauges de
+        budget, onglets de preuves, matrice ATT\&CK, rapport ;
+  \item des \emph{bibliothèques} (\fichier{src/lib/}) : client de l'API, requêtes et clés
+        de cache, client du flux temps réel (\fichier{live.ts}), politique.
+\end{itemize}
+L'interface ne contient aucune donnée de référence figée : tactiques ATT\&CK, niveaux
+d'autonomie, statuts de ticket et collections proviennent des routes
+\code{/api/reference} et \code{/api/health} (\cref{chap:interface}).
+
+\section{Architecture de l'agent IA}
+
+L'agent est un graphe d'états LangGraph défini dans \fichier{agent/graph.py}. Son état
+(\code{AgentState}) contient notamment les observables, les hypothèses, la gravité, le
+plan et l'historique de ses révisions, les observations, les échecs, les injections
+détectées, le rapport et le résultat de la validation. Ses dépendances d'exécution
+(\code{AgentContext}) sont injectées séparément : passerelle, LLM, mémoire de preuves,
+journal d'audit, moteur de recherche ATT\&CK, politique, pseudonymiseur, file des
+consignes de l'analyste et contrôle d'arrêt. Cette séparation entre état et contexte
+garantit que l'état ne contient que des données sérialisables et que les capacités de
+l'agent sont fixées par l'orchestrateur, non par le modèle.
+
+Le graphe comprend six nœuds reliés par des arêtes conditionnelles
+(\cref{fig:cycle-agent}). Le nœud \code{qualify} extrait les observables et formule des
+hypothèses ; \code{plan} établit ou révise le plan ; \code{act} contrôle les budgets,
+demande au LLM la prochaine action et transmet l'appel à la passerelle ; \code{observe}
+enregistre les preuves et détecte les nouveaux observables ; \code{conclude} rédige le
+rapport ; \code{validate} vérifie les citations et peut renvoyer une fois vers
+\code{conclude} pour réparation.
+
+\begin{figure}[htbp]
+\centering
+\resizebox{\linewidth}{!}{\input{figures/workflow/cycle_agent}}
+\caption{Cycle de vie de l'agent (graphe LangGraph)}
+\label{fig:cycle-agent}
+\source{réalisation personnelle d'après \fichier{agent/graph.py} (fonctions \code{after\_act}, \code{after\_observe}, \code{after\_validate}).}
+\end{figure}
+
+Les outils de l'agent sont déclarés dans \fichier{config/policy.yaml} et décrits par des
+schémas Pydantic stricts dans \fichier{gateway/tool\_schemas.py}. Le
+\cref{tab:outils} les récapitule.
+
+\begin{table}[htbp]
+\centering
+\caption{Outils déclarés dans la politique}
+\label{tab:outils}
+\small
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{3.3cm}>{\raggedright\arraybackslash}p{2.2cm}X@{}}
+\toprule
+\textbf{Outil} & \textbf{Classe} & \textbf{Fonction}\\
+\midrule
+\code{search\_logs} & lecture interne & Recherche dans \code{wazuh-alerts-*} et \code{wazuh-archives-*} (fenêtre $\leq$ 24~h, 200 résultats)\\
+\code{get\_process\_tree} & lecture interne & Arbre de processus autour d'un processus\\
+\code{misp\_lookup} & lecture interne & Recherche d'un observable dans MISP\\
+\code{ti\_lookup} & lecture externe & Réputation auprès de VirusTotal, AbuseIPDB, URLhaus, ThreatFox, MalwareBazaar ; observables internes interdits\\
+\code{attack\_search} & lecture interne & Recherche dans l'index ATT\&CK en mémoire (fragments \code{Txxxx\#k})\\
+\code{wazuh\_rule\_lookup} & lecture interne & Règle Wazuh exacte, parents, décodeur, MITRE\\
+\code{knowledge\_search} & lecture interne & Recherche hybride dans Qdrant\\
+\code{cve\_lookup} & lecture interne & Fiche CVE : KEV et CVSS\\
+\code{host\_vulnerabilities} & lecture interne & Vulnérabilités d'un hôte priorisées avec KEV\\
+\code{correlate\_alerts} & lecture interne & Corrélation et vérification sur les événements bruts\\
+\code{isolate\_host} & action & Déclaré, \textbf{désactivé} (niveau N3 non implémenté)\\
+\bottomrule
+\end{tabularx}
+\source{\fichier{config/policy.yaml}.}
+\end{table}
+
+\section{Architecture RAG}
+
+La base de connaissances (\fichier{rag/kb/}) suit le schéma générique du chapitre
+précédent, avec deux particularités. La première est l'existence de \emph{deux moteurs}
+complémentaires : un index ATT\&CK en mémoire (\fichier{rag/retriever.py}), utilisé par
+l'outil \code{attack\_search} pour rattacher les techniques avec un identifiant de
+fragment citable, et la base hybride Qdrant (\fichier{rag/kb/engine.py}) de 15\,827
+documents, utilisée par \code{wazuh\_rule\_lookup}, \code{knowledge\_search} et l'écran de
+recherche. La seconde est la \emph{récupération guidée par l'alerte}, qui part des
+identifiants exacts contenus dans l'alerte (règle, techniques) avant toute recherche
+sémantique. Ce sous-système est détaillé au \cref{chap:rag}.
+
+\section{Architecture des connecteurs}
+
+Chaque connecteur (\fichier{connectors/}) implémente un exécuteur qui reçoit des
+paramètres déjà validés et renvoie un dictionnaire contenant une liste \code{items}. Cette
+interface uniforme permet à la passerelle de traiter tous les outils de la même façon :
+délai d'exécution, deux tentatives pour les erreurs transitoires, contrôle du format de la
+réponse. Le backend de simulation (\fichier{connectors/simulation.py}) reproduit les
+mêmes interfaces à partir des scénarios du laboratoire, ce qui rend possible l'exécution
+complète de la plateforme sans Wazuh. Le connecteur de TI dispose d'un cache
+(\code{ti\_cache}) dont la durée de vie est configurable.
+
+\section{Architecture de sécurité}
+
+L'architecture de sécurité combine trois dispositifs. \emph{Keycloak} authentifie les
+analystes et leur attribue des rôles ; le service vérifie chaque jeton (signature,
+émetteur, audience, expiration) et traduit les rôles en droits définis par la politique du
+projet. La \emph{passerelle} contrôle chaque appel de l'agent selon un ordre fixe :
+outil connu, paramètres valides, outil actif, action interdite, droits de l'analyste,
+contraintes, budget, niveau d'autonomie. Le \emph{journal d'audit} enregistre chaque
+décision dans une chaîne d'empreintes. Ces dispositifs sont détaillés au
+\cref{chap:securite}.
+
+\section{Architecture de stockage}
+
+La plateforme utilise trois types de stockage, chacun pour un rôle précis
+(\cref{tab:stockage}). Une base relationnelle (SQLite par défaut, PostgreSQL par la
+variable \code{DB\_URL}) contient l'état applicatif et la traçabilité. Qdrant contient la
+base de connaissances. L'indexeur Wazuh, enfin, reste la source des événements : la
+plateforme ne duplique pas la télémétrie du SIEM, elle l'interroge.
+
+\begin{table}[htbp]
+\centering
+\caption{Stockages et rôle de chacun}
+\label{tab:stockage}
+\small
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{3.2cm}X@{}}
+\toprule
+\textbf{Stockage} & \textbf{Contenu}\\
+\midrule
+Base relationnelle (SQLAlchemy) & 14 tables : \code{investigations}, \code{audit\_log}, \code{evidence}, \code{reports}, \code{approvals}, \code{alerts}, \code{evaluations}, \code{ti\_cache}, \code{kev\_catalog}, \code{cve\_records}, \code{correlations}, \code{incidents}, \code{incident\_alerts}, \code{tickets}\\
+Qdrant (embarqué ou serveur) & 5 collections de la base de connaissances ; vecteur dense \code{dense} et vecteur creux \code{bm25} par document, charge utile complète\\
+Wazuh Indexer & \code{wazuh-alerts-*}, \code{wazuh-archives-*}, \code{wazuh-states-vulnerabilities-*} (lecture seule)\\
+Fichiers & Corpus normalisé versionné (\fichier{knowledge/corpus/*.jsonl.gz}), rapports et graphiques des investigations (\fichier{investigation\_lab/runs/})\\
+\bottomrule
+\end{tabularx}
+\source{\fichier{evidence/db.py}, \fichier{rag/kb/index.py}, \fichier{docs/rag.md}.}
+\end{table}
+
+Le choix de SQLite par défaut constitue un écart assumé par rapport au cahier des charges,
+qui qualifiait PostgreSQL d'indispensable (\fichier{docs/ecarts.md}). Le même schéma
+SQLAlchemy fonctionne sur les deux moteurs, y compris les déclencheurs qui interdisent la
+modification et la suppression des entrées d'audit ; le test \fichier{tests/test\_postgres.py}
+le vérifie, mais il est ignoré lorsqu'aucun serveur PostgreSQL n'est disponible, ce qui
+était le cas lors de la dernière exécution de la suite de tests \avalider[exécuter
+\code{tests/test\_postgres.py} contre un serveur PostgreSQL].
+
+\section{Flux de données}
+
+La \cref{fig:dfd} présente le diagramme de flux de données de niveau~1. Trois processus
+transforment les données : la réception et la corrélation, l'investigation, la
+production du rapport et du ticket. Le processus d'investigation est le seul à échanger
+avec le LLM, et ces échanges passent par la pseudonymisation lorsque le modèle est externe.
+
+\begin{figure}[htbp]
+\centering
+\resizebox{\linewidth}{!}{\input{figures/workflow/flux_donnees}}
+\caption{Diagramme de flux de données (niveau 1)}
+\label{fig:dfd}
+\source{réalisation personnelle.}
+\end{figure}
+
+\section{Diagrammes architecturaux}
+
+Les diagrammes globaux, de composants, de déploiement, de flux de données et du cycle de
+vie de l'agent ont été présentés dans les sections précédentes. Deux diagrammes de
+séquence complètent la description dynamique.
+
+\paragraph{Traitement d'une alerte.} La \cref{fig:seq-alerte} détaille la réception d'une
+alerte : contrôle du secret, déduplication dans la file, recherche d'un incident ouvert
+partageant une entité, publication des événements sur le bus, puis déclenchement de
+l'investigation lorsque l'incident est resté silencieux pendant \code{PIPELINE\_QUIET\_S}
+secondes (45 par défaut) ou que l'attente maximale (300~s) est atteinte. Une alerte de
+niveau supérieur ou égal à \code{PIPELINE\_URGENT\_LEVEL} (12) déclenche l'enquête sous
+10~secondes.
+
+\begin{figure}[htbp]
+\centering
+\resizebox{\linewidth}{!}{\input{figures/workflow/sequence_alerte}}
+\caption{Diagramme de séquence du traitement d'une alerte}
+\label{fig:seq-alerte}
+\source{réalisation personnelle d'après \fichier{app/pipeline.py}.}
+\end{figure}
+
+\paragraph{Déroulement d'une investigation.} La \cref{fig:seq-investigation} montre une
+itération de la boucle d'investigation : le graphe interroge le LLM, transmet l'appel à
+la passerelle, qui consulte la politique, exécute le connecteur, journalise l'appel avec
+l'empreinte du résultat et renvoie un résultat portant le numéro de l'entrée d'audit ; le
+nœud \code{observe} convertit ensuite ce résultat en preuves.
+
+\begin{figure}[htbp]
+\centering
+\resizebox{\linewidth}{!}{\input{figures/workflow/sequence_investigation}}
+\caption{Diagramme de séquence d'une investigation}
+\label{fig:seq-investigation}
+\source{réalisation personnelle d'après \fichier{agent/graph.py} et \fichier{gateway/gateway.py}.}
+\end{figure}
+
+\section{Conclusion}
+
+L'architecture retenue sépare le raisonnement, l'exécution et la preuve, isole les
+connaissances des faits et confie la décision finale à l'analyste. Elle tient dans un
+déploiement simple --- un conteneur applicatif et un fournisseur d'identité, plus des
+profils optionnels --- tout en restant extensible : un nouvel outil se résume à un schéma,
+une entrée de politique et un exécuteur. Le chapitre suivant décrit la réalisation de la
+chaîne automatique et de l'agent.

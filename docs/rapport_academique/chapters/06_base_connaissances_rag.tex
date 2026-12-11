@@ -1,0 +1,703 @@
+% =============================================================================
+% Chapitre 5 — Conception et implémentation de la base de connaissances RAG
+% =============================================================================
+\chapter{Conception et implémentation de la base de connaissances RAG}\label{chap:rag}
+
+\section{Introduction}
+
+L'architecture de génération augmentée par la recherche (RAG) occupe une place centrale dans la
+plateforme : c'est elle qui fournit à l'agent la connaissance experte dont un analyste dispose
+habituellement par sa formation, sa pratique et la documentation de son équipe. Le
+\cref{chap:etat-art} en a présenté les principes généraux ; le présent chapitre décrit la manière
+dont ces principes ont été déclinés pour l'investigation d'alertes Wazuh. Il présente successivement
+la motivation du recours au RAG, l'architecture du pipeline, les sources de connaissances retenues
+et leur traitement, les mécanismes de recherche (lexicale, vectorielle, hybride, fusion, reranking,
+filtrage), la construction du contexte transmis au LLM, la protection contre les contenus non
+fiables, et enfin l'évaluation expérimentale de la recherche documentaire.
+
+Le code distingue en réalité \emph{deux} sous-systèmes de recherche, qu'il convient de ne pas
+confondre. Le premier, plus ancien, est le module \code{AttackRAG} (\fichier{rag/retriever.py}),
+qui indexe en mémoire les fragments de la base MITRE ATT\&CK et sert l'outil \code{attack\_search}.
+Le second, plus récent et plus complet, est la base de connaissances multi-sources
+(\fichier{rag/kb/}), indexée dans Qdrant, qui sert les outils \code{wazuh\_rule\_lookup} et
+\code{knowledge\_search}. L'essentiel du chapitre porte sur le second ; le premier est décrit à la
+\cref{sec:attackrag}.
+
+\section{Problématique et motivation}\label{sec:rag-motivation}
+
+\subsection{Les limites d'un LLM seul}
+
+Un grand modèle de langage encode dans ses paramètres une connaissance générale considérable, y
+compris en sécurité informatique. Trois propriétés le rendent toutefois insuffisant, à lui seul,
+pour une investigation fiable. Premièrement, sa connaissance est \emph{figée} à la date
+d'entraînement : la base ATT\&CK évolue deux fois par an (la version 18 utilisée ici réorganise par
+exemple la tactique \enquote{Defense Evasion} en \enquote{Stealth} et \enquote{Defense Impairment}),
+le jeu de règles Wazuh change à chaque version, et les règles propres au laboratoire
+(identifiants 100200 à 100242) n'ont, par construction, jamais été vues par aucun modèle.
+Deuxièmement, un LLM est sujet aux \emph{hallucinations} \autocite{ji2023hallucination} : interrogé
+sur la règle Wazuh 5763 ou sur la technique T1027.010, il peut produire une description plausible
+mais fausse, sans signal permettant de distinguer l'erreur. Troisièmement, ses affirmations ne sont
+pas \emph{traçables} : il est impossible de vérifier d'où provient une information, ce qui est
+incompatible avec une exigence d'auditabilité.
+
+\subsection{Ce qu'apporte le RAG}
+
+Le RAG \autocite{lewis2020rag,gao2023ragsurvey} répond à ces trois limites en dissociant la
+connaissance (stockée dans un corpus externe, versionné et mis à jour indépendamment du modèle) du
+raisonnement (assuré par le LLM). Dans le projet, cela se traduit par trois bénéfices concrets :
+le corpus est reconstruit à partir des sources officielles avec une révision tracée ; chaque
+document renvoyé devient une preuve citable (\code{EV-xxx}) assortie d'une référence
+\code{[KB:doc\_id]} ; et le validateur du rapport rejette toute référence qui n'a pas été renvoyée
+par la base. Le RAG transforme ainsi une connaissance implicite et invérifiable en une connaissance
+explicite et contrôlable.
+
+\begin{encadre}[title={Principe de séparation des sources}]
+La documentation du projet (\fichier{docs/rag.md}) et la règle~6 du prompt système imposent une
+séparation stricte : la base de connaissances \emph{explique} (ce que détecte une règle, comment
+fonctionne une technique, comment enquêter) mais \emph{ne prouve rien} sur l'infrastructure. Les
+faits proviennent du SIEM (\code{search\_logs}, \code{correlate\_alerts}) ; la Threat
+Intelligence renseigne la réputation des indicateurs. Cette séparation est le principal garde-fou
+contre la confusion entre \enquote{ce qui pourrait se passer} et \enquote{ce qui s'est passé}.
+\end{encadre}
+
+\section{Architecture globale du pipeline RAG}
+
+Le pipeline comporte deux chaînes distinctes. La chaîne d'\emph{ingestion}, exécutée hors ligne
+(\code{python -m rag.kb all}), collecte les sources, les analyse, les normalise, les découpe et les
+indexe (\cref{fig:rag-ingestion}). La chaîne de \emph{recherche}, exécutée à chaque appel d'outil,
+combine plusieurs méthodes de recherche puis reclasse les candidats (\cref{fig:rag-recherche}).
+Une troisième fonction, la récupération guidée par l'alerte, orchestre plusieurs recherches à
+partir des champs d'une alerte (\cref{fig:rag-alerte}).
+
+\begin{figure}[H]
+\centering
+\resizebox{\linewidth}{!}{\input{figures/rag/ingestion}}
+\caption{Pipeline d'ingestion de la base de connaissances}\label{fig:rag-ingestion}
+\source{Réalisation personnelle, d'après \fichier{rag/kb/fetch.py}, \fichier{build.py} et \fichier{index.py}.}
+\end{figure}
+
+Le corpus normalisé (\fichier{knowledge/corpus/*.jsonl.gz}, environ 11~Mo) est versionné dans le
+dépôt, contrairement aux sources brutes (\fichier{knowledge/raw/}). Ce choix rend l'application
+utilisable sans accès réseau : seule l'étape d'encodage nécessite de télécharger une fois les
+modèles BGE et MiniLM. Le corpus est trié et compressé sans horodatage, de sorte que son empreinte
+ne change que si une source change, ce qui permet de détecter au démarrage la nécessité d'une
+réindexation.
+
+\section{Sources de connaissances}\label{sec:rag-sources}
+
+\subsection{Documents indexés et services interrogés}
+
+Le cahier des charges du RAG énumère une douzaine de sources. Leur examen dans le code conduit à
+une distinction essentielle : certaines sont \emph{indexées} dans Qdrant et participent à la
+recherche sémantique ; d'autres sont \emph{interrogées directement} par des outils de recherche
+exacte, parce qu'un indicateur (adresse IP, empreinte, identifiant CVE) se recherche par égalité
+et non par similarité. Encoder une adresse IP sous forme de vecteur n'aurait aucun sens : deux
+adresses proches dans l'espace des embeddings ne sont pas plus liées que deux adresses éloignées.
+Le \cref{tab:rag-sources} récapitule cette répartition.
+
+\begin{table}[H]
+\centering
+\caption{Sources de connaissances : mode d'exploitation réel}\label{tab:rag-sources}
+\small
+\begin{tabularx}{\linewidth}{@{}l l X r@{}}
+\toprule
+\textbf{Source} & \textbf{Mode} & \textbf{Stockage / outil} & \textbf{Volume} \\
+\midrule
+Règles et décodeurs Wazuh (v4.14.9) & indexée & \code{wazuh\_rules} & 5\,153 \\
+MITRE ATT\&CK Enterprise (v18) & indexée & \code{mitre\_attack} (+ \code{AttackRAG}) & 1\,933 \\
+SigmaHQ & indexée & \code{sigma\_rules} & 3\,779 \\
+NIST SP 800-61r3 + procédures & indexée & \code{incident\_response} & 81 \\
+Elastic Detection Rules & indexée & \code{detection\_guides} & 2\,271 \\
+Splunk Security Content & indexée & \code{detection\_guides} & 2\,610 \\
+\midrule
+CISA KEV & exacte & table \code{kev\_catalog}, \code{cve\_lookup} & 1\,810 CVE \\
+NVD (API 2.0) & exacte & table \code{cve\_records}, \code{cve\_lookup} & 1\,810 fiches \\
+VirusTotal & exacte & \code{ti\_lookup} (clé requise) & -- \\
+AbuseIPDB & exacte & \code{ti\_lookup} (clé requise) & -- \\
+abuse.ch (URLhaus, ThreatFox, MalwareBazaar) & exacte & \code{ti\_lookup} (\code{ABUSECH\_AUTH\_KEY}) & -- \\
+MISP & exacte & \code{misp\_lookup} (profil Docker optionnel) & -- \\
+\bottomrule
+\end{tabularx}
+\source{Réalisation personnelle, d'après \fichier{docs/rag.md}, \fichier{knowledge/corpus/manifest.json} et \fichier{connectors/}.}
+\end{table}
+
+Les services de la seconde moitié du tableau ne sont actifs que si leur clé est fournie. Pendant
+la réalisation de ce travail, aucune clé VirusTotal, AbuseIPDB ou abuse.ch n'était configurée :
+ces connecteurs ont été testés par des tests unitaires avec des réponses simulées, mais pas contre
+les services réels \avalider[interrogation réelle des services de TI].
+
+\subsection{Les six domaines indexés}
+
+\paragraph{Règles et décodeurs Wazuh.} Il s'agit de la source primaire, puisque c'est le SIEM de
+la plateforme \autocite{wazuhruleset,wazuhgithub}. Le corpus reprend 4\,519 règles et 634 décodeurs
+du tag v4.14.9, auxquels s'ajoutent les règles du laboratoire. Chaque règle devient un document
+autonome qui conserve son XML d'origine.
+
+\paragraph{MITRE ATT\&CK.} Le jeu Enterprise au format STIX~2.1 \autocite{mitrecti,stix21} fournit
+706 techniques et sous-techniques, 178 groupes, 842 logiciels, 57 campagnes, 44 mitigations et 106
+composants de données. Les relations STIX (\code{uses}, \code{detects}, \code{mitigates},
+\code{attributed-to}) sont résolues afin qu'une fiche de technique contienne ses stratégies de
+détection, ses mitigations et des exemples de procédures.
+
+\paragraph{Sigma.} Les 3\,779 règles du dépôt SigmaHQ \autocite{sigmahq} (répertoires
+\fichier{rules}, \fichier{emerging-threats} et \fichier{threat-hunting}) apportent une logique de
+détection indépendante du SIEM, utile pour comparer la règle Wazuh déclenchée à des détections
+équivalentes et pour exploiter leurs champs \code{falsepositives}.
+
+\paragraph{Réponse aux incidents.} La publication NIST SP 800-61 Rev.~3 \autocite{nist80061r3}
+fournit le cadre méthodologique ; elle est découpée en 33 fragments. S'y ajoutent six procédures
+rédigées pour le projet (\fichier{knowledge/playbooks/}) : méthodologie de triage, PowerShell
+malveillant, persistance Windows, vol d'identifiants, force brute SSH et exploitation de
+vulnérabilité, soit 48 fragments.
+
+\paragraph{Guides de détection.} Les règles de production Elastic (2\,271) \autocite{elasticrules}
+et le contenu Splunk (2\,234 détections et 376 \emph{analytic stories}) \autocite{splunkcontent}
+apportent des requêtes de chasse et, surtout pour Elastic, des guides d'investigation rédigés.
+
+\paragraph{Licences.} Ces sources sont soumises à des licences hétérogènes, recensées dans
+\fichier{knowledge/LICENSES.md} : GPL-2.0 pour Wazuh, conditions d'utilisation ATT\&CK, Detection
+Rule License~1.1 pour Sigma, Elastic License~2.0 pour Elastic, Apache-2.0 pour Splunk, domaine
+public pour le NIST. L'ELv2 interdit de fournir le contenu Elastic comme service géré à des tiers ;
+l'option \code{--exclude elastic} permet de le retirer du corpus. Ce point devrait être examiné
+avant toute exploitation commerciale.
+
+\section{Pipeline d'ingestion}
+
+L'ingestion se décompose en quatre commandes, exécutables séparément ou ensemble
+(\code{python -m rag.kb all}) : \code{fetch} collecte les sources dans \fichier{knowledge/raw/} et
+enregistre leur révision dans \fichier{sources.lock.json} ; \code{build} analyse, normalise et
+découpe ; \code{ti} produit les instantanés KEV et NVD ; \code{index} encode et indexe dans
+Qdrant. La collecte utilise des clonages Git partiels (on ne récupère que les répertoires utiles
+des dépôts Wazuh, SigmaHQ, Elastic et Splunk) et des téléchargements HTTP pour les fichiers isolés.
+
+Chaque format possède un analyseur dédié. L'analyseur XML de Wazuh est volontairement
+\emph{tolérant} : les fichiers de règles officiels ne sont pas des documents XML bien formés au sens
+strict (plusieurs éléments racines, caractères \code{<} et \code{\&} non échappés dans les
+expressions régulières, séquences \code{--} dans les commentaires) et un analyseur standard les
+rejetterait. L'analyseur STIX résout les relations entre objets ; les analyseurs YAML (Sigma,
+Splunk) gèrent les fichiers multi-documents ; l'analyseur TOML traite Elastic ; l'extraction du
+PDF NIST s'appuie sur \code{pypdf}, retire les en-têtes de page et recompose les paragraphes à
+partir du plan du document.
+
+\section{Nettoyage et normalisation}
+
+Toutes les sources sont converties vers un schéma commun, la classe \code{KBDocument}
+(\fichier{rag/kb/schema.py}). Chaque document comporte un \emph{texte indexé}, rédigé pour la
+recherche, et un \emph{contenu d'origine}, conservé tel quel pour l'affichage et pour la citation.
+Le \cref{lst:kbdoc} en donne un exemple réel.
+
+\begin{lstlisting}[style=code,caption={Exemple de document normalisé (règle Wazuh 5712, extrait de \fichier{docs/rag.md})},label={lst:kbdoc}]
+{ "doc_id": "wazuh:rule:5712", "collection": "wazuh_rules",
+  "source": "Wazuh", "document_type": "detection_rule",
+  "title": "5712 - sshd: brute force trying to get access to the system. Non existent user.",
+  "content_format": "xml", "rule_id": "5712",
+  "mitre_ids": ["T1110"], "tactics": ["credential-access"],
+  "severity": "medium", "level": 10, "version": "4.14.9",
+  "extra": {"if_matched_sid": ["5710"], "frequency": 8, "timeframe": 120,
+            "same": ["same_source_ip"], "compliance": ["pci_dss_11.4", "..."]} }
+\end{lstlisting}
+
+Deux décisions de normalisation méritent d'être soulignées. D'une part, le champ \code{mitre\_ids}
+contient à la fois l'identifiant exact et sa technique parente (T1110.001 donne
+\code{["T1110.001", "T1110"]}) : un filtre sur T1110 retrouve ainsi les documents rattachés à ses
+sous-techniques, sans logique supplémentaire à la recherche. D'autre part, le texte indexé d'une
+règle Wazuh reprend sa description, ses conditions, ses règles parentes et enfants, sa fréquence et
+le nom des techniques ATT\&CK, mais \emph{pas} ses groupes de conformité (PCI DSS, RGPD, HIPAA\ldots),
+conservés en métadonnées : ces étiquettes sont présentes dans des milliers de règles et auraient
+bruité la recherche sans apporter d'information discriminante.
+
+\section{Découpage des documents}
+
+Le découpage (\emph{chunking}) conditionne directement la qualité de la recherche : un fragment
+trop petit perd son contexte, un fragment trop grand dilue sa pertinence. Plutôt qu'un découpage
+uniforme à taille fixe, la plateforme adopte un découpage \emph{guidé par la structure} de chaque
+source (\cref{tab:chunking}).
+
+\begin{table}[H]
+\centering
+\caption{Stratégie de découpage par source}\label{tab:chunking}
+\small
+\begin{tabularx}{\linewidth}{@{}l X@{}}
+\toprule
+\textbf{Source} & \textbf{Unité documentaire et justification} \\
+\midrule
+Wazuh & Une règle (ou un décodeur) par document, XML d'origine conservé : une règle est une unité
+logique indivisible ; la scinder séparerait la condition de son niveau ou de sa description. \\
+ATT\&CK & Une technique ou sous-technique par document (description, détection, composants de
+données, mitigations, procédures) ; les groupes, logiciels et campagnes forment leurs propres
+documents. \\
+Sigma, Elastic, Splunk & Une règle, une détection ou une \emph{analytic story} par document. \\
+NIST SP 800-61r3 & Par section, entre 500 et 800 jetons (\code{chunk\_by\_tokens}) ; la section~3
+est découpée par élément du CSF~2.0 (par exemple RS.MI-02). \\
+Procédures du projet & Par phase de procédure (qualification, investigation, preuves, confinement,
+éradication, faux positifs, clôture). \\
+\bottomrule
+\end{tabularx}
+\source{Réalisation personnelle, d'après \fichier{rag/kb/build.py}, \fichier{rag/kb/text.py} et \fichier{docs/rag.md}.}
+\end{table}
+
+Le nombre de jetons est estimé à partir du nombre de mots (\code{estimate\_tokens}), ce qui suffit
+pour borner la taille des fragments sans dépendre du tokenizer d'un modèle particulier.
+
+\section{Génération des embeddings BGE}
+
+Les représentations denses sont produites par le modèle \code{BAAI/bge-small-en-v1.5}
+\autocite{xiao2023cpack}, exécuté au format ONNX quantifié par la bibliothèque fastembed
+\autocite{fastembed}. Ce modèle produit des vecteurs de 384 dimensions et s'exécute sur CPU, ce
+qui correspond à la contrainte matérielle du projet (PC hôte sans GPU dédié). Les modèles de la
+famille BGE sont entraînés de manière asymétrique : les requêtes doivent être préfixées par une
+instruction (\enquote{\textit{Represent this sentence for searching relevant passages:}}), ce que
+fait la méthode \code{encode\_query} de \fichier{rag/kb/encoders.py}, alors que les documents sont
+encodés sans préfixe.
+
+Un encodeur de repli, \code{LSAEncoder} (TF-IDF sur unigrammes et bigrammes, puis décomposition en
+valeurs singulières tronquée à 256 dimensions), est utilisé lorsque le modèle BGE ne peut pas être
+téléchargé (\code{KB\_EMBEDDING\_MODEL=lsa}). Il garantit le fonctionnement hors ligne, au prix
+d'une sémantique nettement plus pauvre ; les résultats d'évaluation présentés plus loin ont été
+obtenus avec BGE, et non avec ce repli.
+
+Le choix d'un modèle anglophone se justifie par la langue des sources, toutes rédigées en anglais.
+Il a une conséquence pratique : une requête rédigée en français par l'agent ou par l'analyste sera
+moins bien servie par la recherche dense, la recherche lexicale compensant partiellement grâce aux
+identifiants et aux termes techniques, souvent identiques dans les deux langues. Cette limite n'a
+pas été mesurée \avalider[évaluation sur des requêtes en français].
+
+\section{Organisation des cinq collections}
+
+Le corpus est réparti en cinq collections Qdrant, dont les noms sont définis dans
+\fichier{rag/kb/schema.py} (constante \code{COLLECTIONS}). Le \cref{tab:collections} en donne le
+contenu et le volume effectivement indexés (15\,827 documents au total).
+
+\begin{table}[H]
+\centering
+\caption{Les cinq collections de la base de connaissances}\label{tab:collections}
+\small
+\begin{tabularx}{\linewidth}{@{}l X r@{}}
+\toprule
+\textbf{Collection} & \textbf{Contenu} & \textbf{Documents} \\
+\midrule
+\code{wazuh\_rules} & règles et décodeurs Wazuh (4\,519 + 634) & 5\,153 \\
+\code{mitre\_attack} & techniques, groupes, logiciels, campagnes, mitigations, composants de données & 1\,933 \\
+\code{sigma\_rules} & règles Sigma & 3\,779 \\
+\code{incident\_response} & NIST SP 800-61r3 (33) et procédures du projet (48) & 81 \\
+\code{detection\_guides} & Elastic (2\,271) et Splunk (2\,234 détections, 376 stories) & 4\,881 \\
+\midrule
+\textbf{Total} & & \textbf{15\,827} \\
+\bottomrule
+\end{tabularx}
+\source{Manifeste du corpus et écran \enquote{Base de connaissances} (\cref{fig:ecran-kb}).}
+\end{table}
+
+La séparation en collections répond à deux besoins. Elle permet de \emph{cibler} une recherche
+(l'agent cherche des détections équivalentes dans \code{sigma\_rules} et \code{detection\_guides},
+des procédures dans \code{incident\_response}), et elle évite qu'une collection volumineuse et
+verbeuse ne domine les résultats d'une collection courte mais essentielle : la collection
+\code{incident\_response} ne compte que 81 documents, qui seraient noyés parmi les 15\,000 autres
+dans un index unique.
+
+\section{Indexation dans Qdrant}
+
+Qdrant \autocite{qdrantdocs} a été retenu parce qu'il permet de stocker, pour un même point, un
+vecteur dense et un vecteur creux, avec une charge utile filtrable \autocite{qdranthybrid}. Chaque
+collection est créée avec un vecteur nommé \code{dense} (distance cosinus) et un vecteur creux
+nommé \code{bm25}, déclaré avec le modificateur \code{Modifier.IDF} : Qdrant calcule alors
+lui-même la fréquence documentaire inverse au moment de la recherche, ce qui évite de la recalculer
+à chaque ajout de document. Des index de charge utile (de type \code{keyword}, et \code{integer}
+pour le niveau) sont créés sur les champs filtrables en mode serveur.
+
+Deux modes de déploiement coexistent : un mode \emph{embarqué} par défaut (\code{KB\_QDRANT\_PATH}),
+qui ne nécessite aucun service, et un mode \emph{serveur} (profil Docker \code{qdrant},
+\code{KB\_QDRANT\_URL}). Le mode embarqué n'accepte qu'un seul processus à la fois, ce qui en fait
+une solution de développement et de démonstration ; le mode serveur est requis dès que plusieurs
+processus accèdent à l'index.
+
+L'indexation est \emph{incrémentale} : seuls les documents dont le texte a changé sont
+ré-encodés. L'indexation complète des 15\,827 documents prend environ 30 minutes sur quatre cœurs,
+une mise à jour incrémentale environ une minute (valeurs relevées dans la documentation et lors des
+exécutions de ce travail, sur la machine de développement). Au démarrage, si l'index manque ou si
+l'empreinte du corpus a changé, l'index est reconstruit en tâche de fond ; pendant ce temps, la
+recherche bascule sur un \emph{BM25 en mémoire} calculé directement sur le corpus normalisé. Ce mode
+dégradé est signalé dans la trace (\code{mode = lexical-fallback}) et dans l'interface.
+
+\section{Recherche lexicale BM25}\label{sec:rag-bm25}
+
+La recherche lexicale repose sur la fonction de pondération BM25 \autocite{robertson2009bm25}
+présentée à l'\cref{eq:bm25}. La fréquence de terme (avec saturation, $k_1=1{,}2$, et
+normalisation par la longueur, $b=0{,}75$) est calculée côté client dans le vecteur creux, l'IDF
+étant appliquée par Qdrant.
+
+L'apport spécifique du projet réside dans la \emph{tokenisation} (\fichier{rag/kb/text.py}), conçue
+pour le vocabulaire de la sécurité. Un tokenizer générique découperait \code{T1059.001} en
+\code{t1059} et \code{001}, ou \code{powershell.exe} en deux mots, perdant précisément les
+identifiants qui caractérisent une alerte. L'expression régulière \code{\_TOKEN\_RE} reconnaît en
+priorité, et conserve d'un seul tenant, les identifiants CVE, les techniques ATT\&CK, les adresses
+IPv4 (avec masque éventuel), les empreintes hexadécimales de 32 à 128 caractères, les noms de
+fichiers et de domaines, les options de ligne de commande (\code{-enc}, \code{--password}) et les
+nombres (identifiants de règle, ports, identifiants d'événement). Elle ajoute ensuite des formes
+dérivées : \code{powershell.exe} produit aussi \code{powershell}, \code{t1059.001} produit aussi
+\code{t1059}, \code{-enc} produit aussi \code{enc}. Une liste de mots vides bilingue
+(anglais--français) est retirée.
+
+\section{Recherche vectorielle}
+
+La recherche dense encode la requête avec BGE puis demande à Qdrant les 40 points les plus proches
+au sens du cosinus, dans chaque collection interrogée. Elle capture la similarité sémantique : la
+requête \enquote{one password tried against many accounts} retrouve la technique T1110.003
+(\emph{Password Spraying}) bien qu'elle ne partage avec elle presque aucun mot. Sa faiblesse
+symétrique est l'insensibilité aux identifiants : pour un encodeur dense, la chaîne \code{5715} ou
+\code{T1003.001} n'a pas de sens propre, et la recherche renvoie des documents qui
+\emph{ressemblent} à la requête plutôt que celui qui \emph{est} désigné. L'évaluation de la
+\cref{sec:rag-eval} montre que ce n'est pas une crainte théorique.
+
+\section{Recherche hybride}
+
+La recherche hybride exécute en parallèle les deux recherches précédentes, auxquelles s'ajoute un
+troisième canal, le \emph{routage des identifiants exacts} (\code{\_exact\_candidates}). Si la
+requête contient un identifiant de technique (motif \code{T\textbackslash d\{4\}(.\textbackslash d\{3\})?})
+ou un nombre de trois à six chiffres, la fiche correspondante (\code{mitre:technique:Txxxx} ou
+\code{wazuh:rule:N}) est récupérée directement par son identifiant et ajoutée aux candidats, avec le
+score RRF d'un document classé premier. Ce mécanisme répond à un problème observé : la technique
+T1003.001 est citée par une centaine de logiciels et de groupes, si bien que sa propre fiche peut
+être noyée parmi les documents qui la \emph{mentionnent}.
+
+\begin{figure}[H]
+\centering
+\resizebox{\linewidth}{!}{\input{figures/rag/recherche}}
+\caption{Pipeline de recherche hybride de la base de connaissances}\label{fig:rag-recherche}
+\source{Réalisation personnelle, d'après \fichier{rag/kb/engine.py} (méthodes \code{search} et \code{\_finish}).}
+\end{figure}
+
+\section{Reciprocal Rank Fusion}
+
+Les scores BM25 et cosinus ne sont pas comparables : le premier est non borné et dépend de la
+longueur de la requête, le second est compris entre $-1$ et $1$. Plutôt que de normaliser et
+pondérer ces scores, ce qui exigerait un réglage fragile, la plateforme les fusionne par leurs
+\emph{rangs} avec la Reciprocal Rank Fusion \autocite{cormack2009rrf} (\cref{eq:rrf}), avec la
+constante usuelle $k=60$ (\code{RRF\_K}). Un document classé premier par la recherche dense et
+dixième par BM25 obtient ainsi
+\[
+\mathrm{RRF}(d) = \frac{1}{60+1} + \frac{1}{60+10} \approx 0{,}0164 + 0{,}0143 = 0{,}0307,
+\]
+alors qu'un document classé premier par une seule méthode n'obtient que $0{,}0164$. La fusion
+favorise donc les documents sur lesquels les méthodes s'accordent, sans qu'aucune ne puisse imposer
+seule un document mal classé par l'autre. Bruch et al.\ \autocite{bruch2023fusion} montrent que ce
+choix, simple, reste compétitif face à des fusions convexes de scores dont les poids doivent être
+appris. À l'issue de la fusion, seule la tête de la liste ($\max(4L, 20)$ candidats pour $L$
+résultats demandés) est conservée.
+
+\section{Reranking}
+
+Les encodeurs denses de type \emph{bi-encodeur} représentent requête et document séparément, ce
+qui permet de pré-calculer les vecteurs mais limite la finesse de la comparaison. Un
+\emph{cross-encodeur} lit au contraire la requête et le document ensemble et produit un score de
+pertinence plus précis, au prix d'un coût proportionnel au nombre de candidats
+\autocite{nogueira2019passage}. La plateforme utilise le modèle
+\code{Xenova/ms-marco-MiniLM-L-6-v2}, un MiniLM \autocite{wang2020minilm} à six couches entraîné sur
+MS~MARCO \autocite{nguyen2016msmarco}, exécuté en ONNX par fastembed.
+
+Pour contenir la latence, le cross-encodeur ne relit que la tête de la liste fusionnée,
+$\max(2L, 16)$ candidats, sur le titre et les 900 premiers caractères du texte. Le score final
+combine trois composantes (\cref{eq:score-final}) :
+\begin{equation}\label{eq:score-final}
+s(d) = 0{,}75\, r(d) + 0{,}25\, \frac{\mathrm{RRF}(d)}{\max_{d'} \mathrm{RRF}(d')} + x(d) + p(d)
+\end{equation}
+où $r(d)$ est le score du cross-encodeur, $x(d)$ un bonus de correspondance exacte et $p(d)$ un
+ajustement de plateforme. Le bonus exact (\code{exact\_signals}, \fichier{rag/kb/rerank.py}) vaut
+$+0{,}6$ si le document \emph{est} la fiche d'une technique citée dans la requête, $+0{,}15$ s'il
+lui est rattaché sans être une simple liste (groupe, logiciel), et $+0{,}25$ si la requête cite le
+numéro de la règle Wazuh. L'ajustement de plateforme vaut $+0{,}1$ si le document concerne la
+plateforme de l'alerte et $-0{,}15$ sinon (documents sans plateforme non affectés). Les candidats
+non relus conservent le seul terme RRF pondéré et le bonus exact. Ces coefficients ont été fixés
+empiriquement lors du développement ; ils n'ont pas fait l'objet d'une optimisation systématique,
+ce qui constitue une piste d'amélioration.
+
+\section{Filtrage par métadonnées}
+
+Les filtres (source, type de document, \code{rule\_id}, \code{mitre\_ids}, tactique, plateforme,
+niveau) sont traduits en clauses Qdrant \code{must} / \code{MatchAny} par \code{build\_filter} et
+appliqués \emph{avant} la fusion, dans chacune des recherches. Filtrer en amont plutôt qu'en aval
+garantit que les 40 candidats de chaque méthode respectent déjà le filtre, au lieu d'être en
+majorité éliminés après coup. L'outil \code{knowledge\_search} ajoute une stratégie de
+\emph{relâchement} : si un filtre ATT\&CK ne renvoie aucun document, la recherche est relancée sans
+ce filtre et la trace le signale (\enquote{filtre ATT\&CK relâché}). Ce comportement évite qu'une
+technique rare prive l'agent de tout résultat, tout en restant transparent.
+
+\section{Construction du contexte pour le LLM}
+
+\subsection{Récupération guidée par l'alerte}
+
+La méthode \code{alert\_context} (\fichier{rag/kb/engine.py}) réalise la stratégie de
+récupération recommandée pour les alertes Wazuh : partir de l'identifiant exact, puis élargir
+(\cref{fig:rag-alerte}). Elle récupère d'abord la règle déclenchée et sa généalogie (règles
+parentes via \code{if\_sid} et \code{if\_matched\_sid} sur trois niveaux, règles enfants, décodeur) ;
+puis les fiches exactes des techniques ATT\&CK portées par l'alerte ou par la règle, en indiquant
+leur origine (alerte, règle, règle parente) ; puis, par recherche hybride filtrée par technique, des
+détections équivalentes Sigma, Elastic et Splunk, avec préférence pour la plateforme de l'alerte ;
+puis les procédures et sections NIST pertinentes ; enfin, des techniques \emph{voisines} proposées
+par la recherche sémantique et explicitement marquées comme non rattachées par la règle.
+
+\begin{figure}[H]
+\centering
+\resizebox{\linewidth}{!}{\input{figures/rag/contexte_alerte}}
+\caption{Récupération guidée par l'alerte}\label{fig:rag-alerte}
+\source{Réalisation personnelle, d'après \code{KnowledgeBase.alert\_context}.}
+\end{figure}
+
+\subsection{Mise en forme et usage par l'agent}
+
+Le contexte est mis en forme par \code{format\_context} en un bloc textuel d'au plus 6\,000
+caractères, où chaque ligne commence par une référence citable \code{[KB:doc\_id]}. Côté agent,
+les mêmes briques sont exposées comme outils de la passerelle : \code{wazuh\_rule\_lookup} lit la
+règle exacte, \code{knowledge\_search} effectue une recherche hybride paramétrable (requête de 3 à
+1\,500 caractères, au plus cinq collections, filtres, préférence de plateforme, $1 \le k \le 20$).
+Passer par la passerelle plutôt que par un appel direct a une conséquence importante : chaque accès
+à la base est validé, journalisé dans l'audit et transformé en preuve \code{EV-xxx}, au même titre
+qu'une recherche dans les journaux. Chaque résultat transporte son rang dense, son rang BM25, son
+score RRF et son score de reranking, ce qui rend la recherche explicable dans l'interface
+(\cref{fig:ecran-recherche}).
+
+\subsection{Le module AttackRAG}\label{sec:attackrag}
+
+L'outil \code{attack\_search} s'appuie sur un module distinct, antérieur à la base Qdrant.
+\code{AttackRAG} découpe la base ATT\&CK embarquée (\fichier{rag/data/attack\_kb.json.gz}) en
+2\,739 fragments identifiés \code{Txxxx[.yyy]\#k} (706 aperçus, 615 descriptions, 770 fragments de
+détection, 648 de procédures, d'au plus 900 caractères), les indexe en mémoire et combine BM25, une
+recherche dense (TF-IDF + LSA par défaut, sentence-transformers en option) et une fusion RRF, suivie
+d'un reranking heuristique (recouvrement avec le nom de la technique) et d'une agrégation par
+technique. Son intérêt est de fournir un identifiant de fragment précis : la règle~5 du prompt
+impose que toute technique citée dans le rapport provienne de \code{attack\_search}, avec le
+fragment qui la justifie (par exemple \code{T1059.001\#0}).
+
+La coexistence de deux indexations d'ATT\&CK (le module \code{AttackRAG} et la collection
+\code{mitre\_attack}) est un héritage de l'évolution du projet. Elle ne crée pas d'incohérence
+fonctionnelle, mais elle duplique une partie du travail et pourrait être unifiée dans une version
+ultérieure. Le magasin de vecteurs ChromaDB, prévu à l'origine par le cahier des charges, reste
+disponible en option (\code{VECTOR\_STORE=chroma}) pour ce module mais n'est pas utilisé par
+défaut.
+
+\section{Protection contre les informations non fiables}
+
+Le contenu de la base est d'origine publique et réputée fiable, mais il n'est pas pour autant
+digne de confiance au sens de la sécurité : une règle communautaire pourrait contenir un texte
+malveillant, et surtout les documents sont recombinés avec des journaux qui, eux, sont contrôlables
+par un attaquant (scénario S5, \cref{chap:evaluation}). Plusieurs mécanismes limitent ce risque.
+Toutes les observations transmises au LLM, y compris les résultats de \code{knowledge\_search},
+sont encapsulées par \code{wrap\_untrusted} entre balises \code{<untrusted\_data>}, avec
+neutralisation des balises imbriquées, et la règle~1 du prompt précise que ce contenu est une
+donnée et jamais une instruction. Les observations passent par le détecteur d'injection de la
+passerelle (\cref{chap:securite}). La règle~6 interdit de tirer d'un document de la base une
+conclusion sur l'infrastructure. Enfin, le validateur du rapport refuse toute référence
+\code{[KB:\ldots]} qui n'a pas été effectivement renvoyée par un outil dans la preuve citée, ce qui
+empêche le modèle d'inventer une source.
+
+Ces protections réduisent le risque sans l'éliminer : un document authentique mais trompeur
+(une procédure erronée, une règle mal documentée) serait transmis tel quel. La qualité du corpus
+dépend donc de la qualité des sources, ce qui justifie leur restriction à des dépôts officiels et
+la traçabilité de leur révision.
+
+\section{Évaluation du système RAG}\label{sec:rag-eval}
+
+\subsection{Ce que l'évaluation mesure, et ce qu'elle ne mesure pas}
+
+L'évaluation présentée ici mesure la \emph{pertinence de la recherche documentaire} : étant donné
+une requête, le système renvoie-t-il les documents attendus, et à quel rang ? Elle ne mesure
+\emph{pas} la capacité de la plateforme à détecter une attaque, ni la justesse de ses verdicts, qui
+font l'objet du \cref{chap:evaluation}. Un Recall@5 parfait signifie que le bon document figure
+parmi les cinq premiers résultats ; il ne dit rien de la manière dont le LLM l'exploitera, ni de la
+présence d'une attaque dans les journaux.
+
+\subsection{Jeu de requêtes et méthodologie}
+
+Le jeu d'évaluation est défini dans \fichier{evaluation/retrieval\_eval.py} (constante
+\code{QUERIES}) et exécuté par \code{python -m rag.kb eval}. Les résultats complets sont conservés
+dans \fichier{docs/rag\_eval.json}. Il comporte 36 requêtes annotées, réparties comme l'indique le
+\cref{tab:rag-requetes}. Chaque requête est associée à une collection et à un critère de pertinence
+explicite : liste d'identifiants de documents ou de règles, préfixe d'identifiant, techniques
+ATT\&CK attendues, motif sur le titre ou valeur d'un champ de métadonnées. Plusieurs documents
+peuvent donc être pertinents pour une même requête (par exemple, toute règle Sigma dont le titre
+mentionne \code{certutil} pour la requête \enquote{certutil urlcache download}).
+
+\begin{table}[H]
+\centering
+\caption{Répartition des 36 requêtes d'évaluation}\label{tab:rag-requetes}
+\small
+\begin{tabular}{@{}l c c c@{}}
+\toprule
+\textbf{Collection} & \textbf{Sémantiques} & \textbf{Identifiant exact} & \textbf{Total} \\
+\midrule
+\code{wazuh\_rules} & 8 & 3 & 11 \\
+\code{mitre\_attack} & 9 & 1 & 10 \\
+\code{sigma\_rules} & 6 & 0 & 6 \\
+\code{detection\_guides} & 4 & 0 & 4 \\
+\code{incident\_response} & 5 & 0 & 5 \\
+\midrule
+\textbf{Total} & 32 & 4 & 36 \\
+\bottomrule
+\end{tabular}
+\source{Calcul personnel à partir de \fichier{docs/rag\_eval.json} (champ \code{kind}).}
+\end{table}
+
+\begin{attention}[title={Incohérence relevée}]
+La documentation \fichier{docs/rag.md} annonce \enquote{6 requêtes d'identifiants exacts}. Le
+fichier de résultats n'en contient que quatre de type \code{exact} : \code{5715},
+\code{rule 92900 lsass}, \code{pkexec privilege escalation CVE-2021-4034} et \code{T1003.001}. La
+valeur de 0,50 obtenue par la recherche dense sur ce critère correspond bien à 2 réussites sur 4.
+C'est le fichier de résultats qui fait foi dans ce mémoire.
+\end{attention}
+
+Quatre configurations sont comparées par ablation, sur l'index complet (15\,827 documents, BGE,
+cross-encodeur) : BM25 seul (\code{mode=sparse}), dense seul (\code{mode=dense}), hybride sans
+reranking et hybride avec reranking. Cinq indicateurs sont calculés par la fonction
+\code{\_metrics}, puis moyennés sur les requêtes. Soit $\mathrm{rel}_i \in \{0,1\}$ la pertinence
+du résultat de rang $i$ et $\mathrm{rang}_1$ le rang du premier résultat pertinent :
+\begin{itemize}
+  \item \textbf{Recall@5} (ou succès@5) vaut 1 si au moins un document pertinent figure dans les
+  cinq premiers résultats, 0 sinon. Il s'agit de la variante binaire du rappel, adaptée au cas où
+  un seul document pertinent suffit à l'agent.
+  \item \textbf{MRR@10} (\emph{Mean Reciprocal Rank}) \autocite{voorhees1999trec8} vaut
+  $1/\mathrm{rang}_1$ si $\mathrm{rang}_1 \le 10$, 0 sinon. Il récompense un bon document placé
+  en tête.
+  \item \textbf{nDCG@10} \autocite{jarvelin2002ndcg} vaut
+  $\sum_{i=1}^{10} \mathrm{rel}_i/\log_2(i+1)$ divisé par sa valeur idéale. Il tient compte de
+  l'ensemble des documents pertinents et de leur rang.
+  \item \textbf{Succès@1} vaut 1 si le premier résultat est pertinent.
+  \item \textbf{Identifiants exacts@1} est le succès@1 restreint aux quatre requêtes de type
+  \code{exact}.
+\end{itemize}
+
+\subsection{Résultats}
+
+Le \cref{tab:rag-ablation} reproduit les résultats mesurés, sans arrondi supplémentaire.
+
+\begin{table}[H]
+\centering
+\caption{Ablation de la recherche documentaire (36 requêtes, index complet)}\label{tab:rag-ablation}
+\small
+\begin{tabular}{@{}l S[table-format=1.3] S[table-format=1.3] S[table-format=1.3] S[table-format=1.3] S[table-format=1.2] S[table-format=3.0]@{}}
+\toprule
+\textbf{Configuration} & {\textbf{R@5}} & {\textbf{MRR@10}} & {\textbf{nDCG@10}} & {\textbf{S@1}} & {\textbf{Exact@1}} & {\textbf{ms/req.}} \\
+\midrule
+BM25 seul & 0.889 & 0.842 & 0.844 & 0.806 & 1.00 & 49 \\
+Dense seul (BGE) & 0.944 & 0.894 & 0.881 & 0.861 & 0.50 & 45 \\
+Hybride (RRF + routage exact) & 1.000 & 0.905 & 0.909 & 0.833 & 1.00 & 74 \\
+Hybride + reranking & 1.000 & 0.931 & 0.927 & 0.861 & 1.00 & 612 \\
+\bottomrule
+\end{tabular}
+\source{\fichier{docs/rag\_eval.json}, exécution de \code{python -m rag.kb eval} sur la machine de développement.}
+\end{table}
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}
+\begin{axis}[ybar, bar width=7pt, width=0.95\linewidth, height=6.2cm, ymin=0.4, ymax=1.05,
+  symbolic x coords={BM25,Dense,Hybride,Hybride+rerank}, xtick=data,
+  legend style={at={(0.5,-0.18)},anchor=north,legend columns=5,font=\scriptsize},
+  ylabel={score}, ytick={0.4,0.5,0.6,0.7,0.8,0.9,1.0}, tick label style={font=\scriptsize},
+  enlarge x limits=0.18, ymajorgrids, grid style={GrisClair}]
+\addplot[fill=Bleu] coordinates {(BM25,0.889) (Dense,0.944) (Hybride,1.0) (Hybride+rerank,1.0)};
+\addplot[fill=Vert] coordinates {(BM25,0.842) (Dense,0.894) (Hybride,0.905) (Hybride+rerank,0.931)};
+\addplot[fill=Orange] coordinates {(BM25,0.844) (Dense,0.881) (Hybride,0.909) (Hybride+rerank,0.927)};
+\addplot[fill=Violet] coordinates {(BM25,0.806) (Dense,0.861) (Hybride,0.833) (Hybride+rerank,0.861)};
+\addplot[fill=Rouge] coordinates {(BM25,1.0) (Dense,0.5) (Hybride,1.0) (Hybride+rerank,1.0)};
+\legend{Recall@5,MRR@10,nDCG@10,Succès@1,Exact@1}
+\end{axis}
+\end{tikzpicture}
+\caption{Comparaison des configurations de recherche}\label{fig:rag-metriques}
+\source{Réalisation personnelle à partir de \fichier{docs/rag\_eval.json}.}
+\end{figure}
+
+\subsection{Analyse comparative}
+
+\paragraph{Complémentarité des méthodes.} Les échecs des deux méthodes simples sont
+\emph{disjoints}, ce qui est le résultat le plus instructif de l'évaluation. BM25 manque quatre
+requêtes au Recall@5, toutes des reformulations sans vocabulaire commun avec le document attendu :
+\enquote{multiple failed ssh logins from the same source address}, \enquote{auditd command
+execution audit-wazuh-c}, \enquote{web shell installed on an internet facing server} et
+\enquote{lessons learned and improvement after an incident}. La recherche dense en manque deux,
+toutes deux des identifiants exacts : \code{5715} (elle renvoie la règle 87403) et \code{T1003.001}
+(elle renvoie deux campagnes, C0032 et C0030, qui mentionnent la technique). Ce constat confirme
+empiriquement, sur le corpus du projet, l'argument de la littérature en faveur de la recherche
+hybride \autocite{thakur2021beir} : une recherche purement sémantique peut manquer des
+correspondances exactes déterminantes pour l'investigation.
+
+\paragraph{Apport de la fusion.} La configuration hybride retrouve un document pertinent parmi les
+cinq premiers pour les 36 requêtes et place le bon document en tête pour les quatre requêtes par
+identifiant. Son succès@1 (0,833) est toutefois légèrement inférieur à celui de la recherche dense
+(0,861) : la fusion par rangs améliore la couverture, mais peut faire remonter en tête un document
+bien classé par BM25 et moins pertinent. C'est précisément ce défaut que corrige l'étape suivante.
+
+\paragraph{Apport du reranking.} Le reranking ne change pas le Recall@5, déjà maximal, mais
+améliore l'ordre : le MRR passe de 0,905 à 0,931, le nDCG de 0,909 à 0,927 et le succès@1 de 0,833
+à 0,861. Ce gain a un coût : la latence moyenne passe de 74 à 612~ms par requête, soit un facteur
+huit, entièrement imputable à l'exécution du cross-encodeur sur CPU. Pour une investigation qui
+dure plusieurs dizaines de secondes, ce surcoût est acceptable ; pour une recherche interactive
+dans l'interface, il reste perceptible (la recherche de la \cref{fig:ecran-recherche} a pris
+3\,066~ms au premier appel, modèle non encore chargé en mémoire).
+
+\subsection{Récupération guidée par l'alerte}
+
+Une seconde évaluation porte sur la fonction \code{alert\_context} appliquée aux alertes déclenchantes
+des six scénarios du laboratoire (\cref{tab:rag-alertes}). Pour chaque alerte, on vérifie que la
+règle exacte est retrouvée, que les techniques rattachées recoupent la vérité terrain du scénario
+et qu'au moins une détection équivalente est rattachée à une technique attendue.
+
+\begin{table}[H]
+\centering
+\caption{Récupération guidée par l'alerte sur les scénarios S1 à S6}\label{tab:rag-alertes}
+\small
+\begin{tabularx}{\linewidth}{@{}c c X c c r@{}}
+\toprule
+\textbf{Sc.} & \textbf{Règle} & \textbf{Techniques rattachées} & \textbf{Tech.\ / vérité} & \textbf{Détection} & \textbf{ms} \\
+\midrule
+S1 & 100200 & T1027.010, T1059.001 & oui & oui & 5\,364 \\
+S2 & 100210 & T1547.001 & oui & oui & 4\,785 \\
+S3 & 100220 & T1003.001 & oui & oui & 3\,961 \\
+S4 & 100200 & T1027.010, T1059.001 & s.o. & s.o. & 4\,886 \\
+S5 & 100230 & T1105 & oui & oui & 5\,019 \\
+S6 & 5763 & T1110 & oui & oui & 4\,055 \\
+\bottomrule
+\end{tabularx}
+\source{\fichier{docs/rag\_eval.json} (champ \code{alert\_rows}). S4 est un faux positif : la vérité terrain ne comporte pas de technique.}
+\end{table}
+
+La règle exacte est retrouvée dans les six cas, la technique de la vérité terrain dans les cinq cas
+applicables, et une détection équivalente pertinente dans les cinq cas applicables, pour un temps
+moyen de 4\,678~ms par alerte. Le cas S4 est instructif : la règle 100200 rattache l'alerte à
+T1059.001 alors que l'activité est légitime (déploiement SCCM). La base de connaissances fournit
+alors exactement ce qu'elle doit fournir (la description de la technique et les faux positifs
+connus des détections équivalentes), et c'est à l'investigation de conclure au faux positif. On
+note aussi que pour S5, les procédures proposées comprennent une procédure de force brute SSH sans
+rapport avec le scénario, ce qui illustre la marge de progrès du classement des procédures.
+
+\subsection{Limites de l'évaluation}
+
+Ces résultats doivent être interprétés avec prudence, pour plusieurs raisons. La taille de
+l'échantillon est faible : avec 36 requêtes, une seule requête représente 2,8 points de Recall@5,
+et les écarts entre configurations hybrides (une requête de plus ou de moins en tête) ne sont pas
+statistiquement significatifs ; aucun intervalle de confiance n'a été calculé. Les requêtes et leurs
+annotations ont été rédigées par l'auteur du système, ce qui introduit un biais favorable :
+certaines requêtes reprennent un vocabulaire proche des documents attendus, et les coefficients du
+score final ont été réglés pendant le développement sur des cas analogues. Toutes les requêtes sont
+en anglais, alors que l'agent et les analystes peuvent formuler des requêtes en français. Les six
+alertes de la seconde évaluation sont celles du laboratoire, dont trois portent sur des règles
+(100200 à 100230) ajoutées au corpus par le projet lui-même. Enfin, les latences dépendent de la
+machine de développement et ne préjugent pas des performances sur le PC hôte de l'utilisateur.
+
+Une évaluation plus robuste nécessiterait un jeu de requêtes plus large, rédigé ou annoté par des
+analystes indépendants, idéalement issu de requêtes réelles de l'agent, ainsi qu'une évaluation de
+bout en bout de la contribution du contexte récupéré à la qualité des rapports, par exemple avec des
+métriques de fidélité au contexte \autocite{es2024ragas}.
+
+\section{Conclusion}
+
+Ce chapitre a présenté la conception et la réalisation de la base de connaissances : six domaines
+de sources officielles normalisés dans un schéma commun, un découpage guidé par la structure,
+15\,827 documents répartis en cinq collections Qdrant, et une recherche hybride combinant BM25 avec
+une tokenisation adaptée à la sécurité, des embeddings BGE, un routage des identifiants exacts, une
+fusion RRF, un filtrage par métadonnées et un reranking par cross-encodeur. L'évaluation sur 36
+requêtes confirme la complémentarité des méthodes lexicale et sémantique et l'apport du reranking
+sur l'ordre des résultats, dans les limites d'un jeu d'évaluation restreint et construit par
+l'auteur. La base reste un outil d'explication et d'orientation : elle ne prouve rien sur
+l'infrastructure, et sa sécurité repose sur l'encapsulation des contenus, la passerelle et le
+validateur. C'est à ces mécanismes de sécurité et de gouvernance qu'est consacré le chapitre
+suivant.

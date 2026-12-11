@@ -1,0 +1,23 @@
+% Séquence : traitement d'une alerte (réception → incident → déclenchement)
+\begin{tikzpicture}[font=\scriptsize,x=1cm,y=-0.6cm]
+\foreach \x/\n in {0/Wazuh,2.6/{API (webhook)},5.2/AlertQueue,7.8/IncidentEngine,10.4/{Audit + bus},13/{RunManager}} {
+  \node[bloc,minimum width=21mm,minimum height=6mm,font=\scriptsize] at (\x,0) {\n};
+  \draw[dashed,Gris] (\x,0.6) -- (\x,15.6);
+}
+\newcommand{\msg}[4]{\draw[fleche] (#1,#3) -- node[above,font=\tiny,inner sep=1pt]{#4} (#2,#3);}
+\newcommand{\rep}[4]{\draw[flechep] (#1,#3) -- node[above,font=\tiny,inner sep=1pt]{#4} (#2,#3);}
+\msg{0}{2.6}{1.5}{POST /api/alerts/wazuh}
+\node[font=\tiny,Gris,anchor=west] at (2.7,2.3) {vérifie X-Webhook-Token};
+\msg{2.6}{7.8}{3.2}{ingest(raw, source=wazuh)}
+\msg{7.8}{5.2}{4.2}{add(raw) : déduplication}
+\rep{5.2}{7.8}{5.2}{ligne, created}
+\msg{7.8}{10.4}{6.2}{publish(alert)}
+\node[font=\tiny,Gris,align=left,anchor=west] at (7.9,7.2) {\_assign : entités communes\\dans la fenêtre ?};
+\msg{7.8}{10.4}{8.6}{incident\_opened (si nouveau)}
+\msg{7.8}{10.4}{9.6}{alert\_attached}
+\rep{7.8}{2.6}{10.6}{incident\_id}
+\rep{2.6}{0}{11.4}{202}
+\node[font=\tiny,Gris,align=left,anchor=west] at (7.9,12.4) {tick() : silence PIPELINE\_QUIET\_S\\ou attente max atteinte};
+\msg{7.8}{13}{13.8}{\_launch(incident) : investigation N2}
+\msg{7.8}{10.4}{14.8}{investigation\_started}
+\end{tikzpicture}

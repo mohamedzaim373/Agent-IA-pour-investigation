@@ -1,0 +1,19 @@
+% Pipeline d'ingestion de la base de connaissances (python -m rag.kb fetch | build | ti | index)
+\begin{tikzpicture}[node distance=5mm and 9mm,font=\scriptsize]
+\node[blocg,text width=27mm] (s1) {\textbf{Wazuh} v4.14.9\\XML règles / décodeurs};
+\node[blocg,text width=27mm,below=of s1] (s2) {\textbf{ATT\&CK} STIX 2.1\\(mitre/cti)};
+\node[blocg,text width=27mm,below=of s2] (s3) {\textbf{Sigma} YAML};
+\node[blocg,text width=27mm,below=of s3] (s4) {\textbf{Elastic} TOML\\\textbf{Splunk} YAML};
+\node[blocg,text width=27mm,below=of s4] (s5) {\textbf{NIST} SP 800-61r3 PDF\\procédures Markdown};
+\node[bloc,text width=26mm,right=of s3,minimum height=16mm] (parse) {\textbf{fetch + parsing}\\clonage partiel git, HTTP\\\fichier{sources.lock.json}\\parseurs dédiés};
+\node[bloc,text width=26mm,right=of parse,minimum height=16mm] (norm) {\textbf{normalisation}\\\code{KBDocument}\\texte indexé + contenu\\d'origine + métadonnées};
+\node[bloc,text width=26mm,right=of norm,minimum height=16mm] (chunk) {\textbf{découpage}\\1 règle / 1 technique\\= 1 document ;\\NIST : 500--800 jetons};
+\node[base,below=12mm of norm,minimum width=26mm] (corpus) {corpus normalisé\\\fichier{*.jsonl.gz}};
+\node[blocv,text width=26mm,below=12mm of chunk,minimum height=14mm] (emb) {\textbf{encodage}\\dense : BGE (384 d.)\\creux : BM25 (TF)};
+\node[base,right=9mm of emb,minimum width=24mm] (qd) {Qdrant\\5 collections};
+\foreach \s in {s1,s2,s3,s4,s5} \draw[fleche] (\s.east) -- (parse.west);
+\draw[fleche] (parse) -- (norm); \draw[fleche] (norm) -- (chunk);
+\draw[fleche] (chunk) -- (corpus.north east);
+\draw[fleche] (corpus) -- node[etiq,below]{incrémental} (emb);
+\draw[fleche] (emb) -- (qd);
+\end{tikzpicture}

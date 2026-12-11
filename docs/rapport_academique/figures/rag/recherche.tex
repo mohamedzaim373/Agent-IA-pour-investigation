@@ -1,0 +1,15 @@
+% Pipeline de recherche hybride (rag/kb/engine.py : search + _finish)
+\begin{tikzpicture}[node distance=6mm and 8mm,font=\scriptsize]
+\node[blocg,font=\scriptsize,text width=20mm] (q) {requête\\+ filtres};
+\node[bloc,font=\scriptsize,text width=31mm,right=12mm of q,yshift=21mm] (d) {\textbf{dense}\\BGE + préfixe de requête\\cosinus, 40 candidats};
+\node[bloc,font=\scriptsize,text width=31mm,right=12mm of q] (s) {\textbf{BM25 creux}\\tokenisation sécurité\\IDF Qdrant, 40 cand.};
+\node[bloc,font=\scriptsize,text width=31mm,right=12mm of q,yshift=-21mm] (e) {\textbf{routage exact}\\Txxxx(.yyy), n° de règle\\$\to$ fiche directe};
+\node[bloco,font=\scriptsize,text width=24mm,right=10mm of s,minimum height=20mm] (rrf) {\textbf{fusion RRF}\\$k=60$\\tête : $\max(4L,20)$};
+\node[blocp,font=\scriptsize,text width=26mm,right=8mm of rrf,minimum height=20mm] (rr) {\textbf{reranking}\\cross-encoder\\MiniLM-L-6\\sur $\max(2L,16)$};
+\node[blocv,font=\scriptsize,text width=26mm,right=8mm of rr,minimum height=20mm] (sc) {\textbf{score final}\\$0{,}75\,r+0{,}25\,\widehat{\mathrm{RRF}}$\\+ signaux exacts\\$\pm$ plateforme};
+\node[blocg,font=\scriptsize,text width=18mm,right=8mm of sc] (out) {top $L$\\+ trace};
+\draw[fleche] (q.east) -- (d.west); \draw[fleche] (q) -- (s); \draw[fleche] (q.east) -- (e.west);
+\draw[fleche] (d.east) -- (rrf.west); \draw[fleche] (s) -- (rrf); \draw[fleche] (e.east) -- (rrf.west);
+\draw[fleche] (rrf) -- (rr); \draw[fleche] (rr) -- (sc); \draw[fleche] (sc) -- (out);
+\node[etiq,below=1mm of e,text width=40mm] {filtres de métadonnées appliqués dans Qdrant (\code{must} / \code{MatchAny}) avant la fusion};
+\end{tikzpicture}

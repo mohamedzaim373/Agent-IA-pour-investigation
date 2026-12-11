@@ -1,0 +1,168 @@
+% =====================================================================
+%  Préambule du mémoire — paquets, mise en page, styles et macros
+% =====================================================================
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[french]{babel}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage[a4paper,top=2.5cm,bottom=2.5cm,left=2.8cm,right=2.3cm,headheight=15pt]{geometry}
+\usepackage{setspace}
+\onehalfspacing
+
+% --- Mathématiques, tableaux, figures -------------------------------------
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{booktabs,longtable,tabularx,array,multirow}
+\usepackage{makecell}
+\usepackage[table,dvipsnames]{xcolor}
+\usepackage{caption}
+\usepackage{subcaption}
+\usepackage{float}
+\usepackage{enumitem}
+\usepackage{csquotes}
+\usepackage{siunitx}
+\sisetup{output-decimal-marker={,},group-separator={\,}}
+
+% --- Dessins ---------------------------------------------------------------
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,shapes.geometric,shapes.misc,shapes.multipart,fit,calc,backgrounds,decorations.pathreplacing,shadows}
+\usepackage{pgfplots}
+\pgfplotsset{compat=1.18}
+
+% --- Code ------------------------------------------------------------------
+\usepackage{listings}
+\usepackage{tcolorbox}
+\tcbuselibrary{skins,breakable}
+
+% --- En-têtes et pieds de page --------------------------------------------
+\usepackage{fancyhdr}
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\small\nouppercase{\leftmark}}
+\fancyhead[R]{\small\thepage}
+\renewcommand{\headrulewidth}{0.4pt}
+\fancypagestyle{plain}{\fancyhf{}\fancyfoot[C]{\small\thepage}\renewcommand{\headrulewidth}{0pt}}
+
+% --- Titres ----------------------------------------------------------------
+\usepackage{titlesec}
+\titleformat{\chapter}[display]
+  {\normalfont\bfseries\color{Bleu}}
+  {\Large\MakeUppercase{\chaptertitlename}~\thechapter}
+  {6pt}
+  {\titlerule[1.2pt]\vspace{6pt}\huge}
+  [\vspace{2pt}\titlerule]
+\titleformat{name=\chapter,numberless}[display]
+  {\normalfont\bfseries\color{Bleu}}{}{0pt}{\huge}[\vspace{2pt}\titlerule]
+\titlespacing*{\chapter}{0pt}{-20pt}{24pt}
+\titleformat{\section}{\normalfont\Large\bfseries\color{Bleu}}{\thesection}{0.8em}{}
+\titleformat{\subsection}{\normalfont\large\bfseries\color{BleuFonce}}{\thesubsection}{0.8em}{}
+\titleformat{\subsubsection}{\normalfont\normalsize\bfseries}{\thesubsubsection}{0.8em}{}
+\setcounter{secnumdepth}{3}
+\setcounter{tocdepth}{2}
+
+% --- Couleurs --------------------------------------------------------------
+\definecolor{Bleu}{HTML}{1F4E79}
+\definecolor{BleuFonce}{HTML}{163A5C}
+\definecolor{BleuClair}{HTML}{DCE8F5}
+\definecolor{Vert}{HTML}{2E7D32}
+\definecolor{VertClair}{HTML}{E3F1E4}
+\definecolor{Orange}{HTML}{C65D00}
+\definecolor{OrangeClair}{HTML}{FCEBD9}
+\definecolor{Rouge}{HTML}{B3261E}
+\definecolor{RougeClair}{HTML}{F9E0DE}
+\definecolor{Gris}{HTML}{5F6368}
+\definecolor{GrisClair}{HTML}{F1F3F4}
+\definecolor{Violet}{HTML}{5E35B1}
+\definecolor{VioletClair}{HTML}{ECE5F7}
+
+% --- Légendes --------------------------------------------------------------
+\captionsetup{font=small,labelfont={bf,color=Bleu},labelsep=period,justification=centering}
+\captionsetup[table]{position=top}
+\newcommand{\source}[1]{\par\vspace{-2pt}{\centering\footnotesize\textit{Source :} #1\par}}
+
+% --- Listings --------------------------------------------------------------
+\lstdefinestyle{code}{
+  basicstyle=\ttfamily\footnotesize,
+  backgroundcolor=\color{GrisClair},
+  frame=single, rulecolor=\color{Gris!40},
+  breaklines=true, breakatwhitespace=false,
+  columns=fullflexible, keepspaces=true,
+  showstringspaces=false, tabsize=2,
+  keywordstyle=\color{Bleu}\bfseries,
+  commentstyle=\color{Gris}\itshape,
+  stringstyle=\color{Vert},
+  numbers=none, xleftmargin=4pt, xrightmargin=4pt,
+  literate={é}{{\'e}}1 {è}{{\`e}}1 {à}{{\`a}}1 {ç}{{\c{c}}}1 {ê}{{\^e}}1 {ô}{{\^o}}1 {î}{{\^i}}1 {ù}{{\`u}}1
+           {É}{{\'E}}1 {À}{{\`A}}1 {«}{{\guillemotleft}}1 {»}{{\guillemotright}}1 {—}{{---}}1 {–}{{--}}1
+           {→}{{$\rightarrow$}}1 {≥}{{$\geq$}}1 {≤}{{$\leq$}}1 {±}{{$\pm$}}1 {·}{{$\cdot$}}1 {…}{{\ldots}}1 {ï}{{\"i}}1 {û}{{\^u}}1 {â}{{\^a}}1 {ë}{{\"e}}1
+}
+\lstset{style=code}
+\setlength{\emergencystretch}{3em}
+\renewcommand{\lstlistingname}{Extrait}
+\renewcommand{\lstlistlistingname}{Liste des extraits de code}
+
+% --- Encadrés --------------------------------------------------------------
+\newtcolorbox{encadre}[1][]{enhanced,breakable,colback=BleuClair!60,colframe=Bleu,boxrule=0.6pt,arc=2pt,left=6pt,right=6pt,top=4pt,bottom=4pt,fonttitle=\bfseries\small,#1}
+\newtcolorbox{attention}[1][]{enhanced,breakable,colback=OrangeClair,colframe=Orange,boxrule=0.6pt,arc=2pt,left=6pt,right=6pt,top=4pt,bottom=4pt,fonttitle=\bfseries\small,#1}
+
+% --- Marqueurs de fiabilité (règles du mémoire) ---------------------------
+\newcommand{\acompleter}[1][]{\textcolor{Rouge}{\textbf{[INFORMATION À COMPLÉTER]}}\ifx\relax#1\relax\else\textcolor{Rouge}{\,\footnotesize(#1)}\fi}
+\newcommand{\aconfirmer}[1][]{\textcolor{Orange}{\textbf{[FONCTIONNALITÉ À CONFIRMER]}}\ifx\relax#1\relax\else\textcolor{Orange}{\,\footnotesize(#1)}\fi}
+\newcommand{\avalider}[1][]{\textcolor{Violet}{\textbf{[RÉSULTAT À VALIDER]}}\ifx\relax#1\relax\else\textcolor{Violet}{\,\footnotesize(#1)}\fi}
+
+% --- Raccourcis typographiques --------------------------------------------
+% Identifiants techniques : coupure autorisée après « _ », « / », « . » et « - » (évite les débordements).
+\newcommand{\codeus}{\textunderscore\allowbreak}
+% \small seulement dans le corps du texte : dans les figures et tableaux déjà réduits, la taille courante est gardée.
+\makeatletter
+\newcommand{\codesize}{\ifdim\f@size pt>11.5pt\small\fi}
+\makeatother
+\DeclareRobustCommand{\code}[1]{\begingroup\codesize\ttfamily\let\_\codeus\hyphenchar\font=`\-\relax #1\endgroup}
+\DeclareRobustCommand{\fichier}[1]{\begingroup\codesize\ttfamily\let\_\codeus #1\endgroup}
+\newcommand{\EN}[1]{\textit{#1}}
+\newcommand{\ie}{c'est-à-dire}
+
+% --- Styles TikZ communs ---------------------------------------------------
+\tikzset{
+  >={Stealth[length=2.2mm]},
+  bloc/.style={draw=Bleu,fill=BleuClair,rounded corners=2pt,align=center,font=\small,minimum height=8mm,inner sep=4pt},
+  blocv/.style={draw=Vert,fill=VertClair,rounded corners=2pt,align=center,font=\small,minimum height=8mm,inner sep=4pt},
+  bloco/.style={draw=Orange,fill=OrangeClair,rounded corners=2pt,align=center,font=\small,minimum height=8mm,inner sep=4pt},
+  blocr/.style={draw=Rouge,fill=RougeClair,rounded corners=2pt,align=center,font=\small,minimum height=8mm,inner sep=4pt},
+  blocg/.style={draw=Gris,fill=GrisClair,rounded corners=2pt,align=center,font=\small,minimum height=8mm,inner sep=4pt},
+  blocp/.style={draw=Violet,fill=VioletClair,rounded corners=2pt,align=center,font=\small,minimum height=8mm,inner sep=4pt},
+  base/.style={draw=Bleu,fill=white,cylinder,shape border rotate=90,aspect=0.25,align=center,font=\small,minimum height=11mm,minimum width=18mm},
+  zone/.style={draw=Gris,dashed,rounded corners=4pt,inner sep=8pt},
+  fleche/.style={->,thick,color=BleuFonce},
+  flechep/.style={->,dashed,color=Gris},
+  etiq/.style={font=\scriptsize,color=Gris,align=center},
+  acteur/.style={font=\small,align=center},
+  etat/.style={draw=Bleu,fill=BleuClair,rounded corners=6pt,align=center,font=\small,minimum width=22mm,minimum height=9mm},
+  decision/.style={draw=Orange,fill=OrangeClair,diamond,aspect=2,align=center,font=\scriptsize,inner sep=1pt},
+  usecase/.style={draw=Bleu,fill=BleuClair,ellipse,align=center,font=\scriptsize,minimum width=30mm,minimum height=8mm,inner sep=1pt},
+}
+% Bonhomme UML
+\newcommand{\bonhomme}[3]{%
+  \begin{scope}[shift={(#1)}]
+    \draw[thick] (0,0.55) circle (0.16);
+    \draw[thick] (0,0.39) -- (0,-0.05) (-0.28,0.25) -- (0.28,0.25) (0,-0.05) -- (-0.2,-0.4) (0,-0.05) -- (0.2,-0.4);
+    \node[acteur,below] at (0,-0.42) {#3};
+    \coordinate (#2) at (0,0.1);
+  \end{scope}}
+
+% --- Bibliographie ---------------------------------------------------------
+\usepackage[backend=biber,style=ieee,defernumbers=true,sorting=none,urldate=long,dashed=false]{biblatex}
+\addbibresource{bibliography/references.bib}
+\DefineBibliographyStrings{french}{urlseen={consulté le}}
+% Pages web sans date de publication : pas de parenthèses vides « () ».
+\usepackage{xpatch}
+\xpatchbibdriver{online}{\printtext[parens]{\usebibmacro{date}}}{\iffieldundef{year}{}{\printtext[parens]{\usebibmacro{date}}}}{}{\typeout{xpatch online : échec}}
+
+% --- Liens -----------------------------------------------------------------
+\usepackage[hidelinks,unicode,bookmarksnumbered]{hyperref}
+\hypersetup{pdftitle={Plateforme intelligente d'investigation des incidents de cybersécurité},pdfauthor={À compléter},pdfsubject={Mémoire de projet de fin d'études},pdfkeywords={SOC, Wazuh, SIEM, LLM, RAG, agent IA, LangGraph}}
+\usepackage[french,noabbrev]{cleveref}
+\graphicspath{{figures/}}
+% Le deux-points actif de babel-french est incompatible avec les étiquettes « chap:… » de cleveref.
+\AtBeginDocument{\shorthandoff{:}}

@@ -1,0 +1,16 @@
+# Fichiers intermédiaires de LaTeX (le PDF final est versionné)
+*.aux
+*.bbl
+*.bcf
+*.blg
+*.fdb_latexmk
+*.fls
+*.lof
+*.lot
+*.lol
+*.log
+*.out
+*.run.xml
+*.toc
+*.synctex.gz
+*-SAVE-ERROR

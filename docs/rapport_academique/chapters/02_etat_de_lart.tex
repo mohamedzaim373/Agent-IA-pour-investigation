@@ -1,0 +1,657 @@
+% =====================================================================
+%  Chapitre 1 — État de l'art et fondements théoriques
+% =====================================================================
+\chapter{État de l'art et fondements théoriques}
+\label{chap:etat-art}
+
+\section{Introduction}
+
+Concevoir une plateforme d'investigation assistée par l'intelligence artificielle suppose
+de maîtriser deux univers qui se sont longtemps développés séparément. Le premier est celui
+des opérations de sécurité : la manière dont un SOC est organisé, dont un SIEM transforme
+des journaux bruts en alertes, et dont un analyste conduit une investigation. Le second est
+celui des modèles de langage, des agents et de la recherche d'information, qui permettent
+aujourd'hui d'automatiser une partie du raisonnement à condition d'en maîtriser les
+faiblesses. Ce chapitre présente successivement ces fondements, puis les compare afin de
+justifier les choix de conception retenus dans les chapitres suivants.
+
+\section{Fondamentaux de la cybersécurité}
+
+\subsection{Confidentialité, intégrité et disponibilité}
+
+La sécurité de l'information est traditionnellement définie par trois propriétés. La
+\emph{confidentialité} garantit que l'information n'est accessible qu'aux personnes
+autorisées ; l'\emph{intégrité} garantit qu'elle n'est pas modifiée de façon non autorisée
+ou non détectée ; la \emph{disponibilité} garantit qu'elle est accessible lorsque les
+personnes autorisées en ont besoin. Une attaque se caractérise par l'atteinte à l'une au
+moins de ces propriétés : le vol de condensats de mots de passe dans la mémoire du
+processus LSASS menace la confidentialité, la modification d'une clé de registre de
+démarrage menace l'intégrité du poste, un rançongiciel menace la disponibilité. Ces
+propriétés concernent aussi la plateforme développée : le journal d'audit doit être
+intègre, les observables internes ne doivent pas être divulgués à des services tiers, et
+la chaîne de traitement doit rester disponible lorsqu'un connecteur échoue.
+
+\subsection{Menaces, vulnérabilités et risques}
+
+Une \emph{menace} est une circonstance ou un acteur susceptible de porter atteinte à un
+actif ; une \emph{vulnérabilité} est une faiblesse exploitable par cette menace ; le
+\emph{risque} combine la probabilité qu'une menace exploite une vulnérabilité et l'impact
+qui en résulterait \cite{nistcsf2}. Cette distinction structure l'enrichissement des
+investigations : une alerte sur un hôte qui présente une vulnérabilité activement exploitée
+--- recensée par exemple dans le catalogue KEV de la CISA \cite{cisakev} --- ne doit pas
+être priorisée comme la même alerte sur un hôte à jour. La plateforme exploite cette idée
+en croisant les vulnérabilités détectées par Wazuh avec le catalogue KEV et les scores
+CVSS de la NVD \cite{nvd}.
+
+\subsection{Attaques et incidents de sécurité}
+
+Un \emph{événement} est toute occurrence observable dans un système (une connexion, une
+création de processus) ; une \emph{alerte} est un événement, ou un ensemble d'événements,
+qu'une règle de détection juge suspect ; un \emph{incident} est un événement qui compromet
+effectivement, ou menace de compromettre, la sécurité d'un système \cite{nist80061r2,iso27035}.
+Toute alerte n'est donc pas un incident : la qualification consiste précisément à
+distinguer les vrais positifs des faux positifs. Inversement, un incident se manifeste
+souvent par plusieurs alertes distinctes --- échecs d'authentification, connexion réussie,
+commande suspecte --- qu'il faut relier pour comprendre l'attaque dans son ensemble. Cette
+observation fonde le choix, dans ce projet, d'investiguer des \emph{incidents corrélés}
+plutôt que des alertes isolées.
+
+\subsection{IOC et TTP}
+
+Les indicateurs de compromission (IOC) sont des artefacts observables associés à une
+activité malveillante : adresse IP d'un serveur de commande, nom de domaine, empreinte
+d'un fichier, URL de téléchargement. Ils sont précis, faciles à rechercher, mais
+éphémères : l'attaquant peut changer d'adresse ou recompiler son outil à moindre coût. Les
+tactiques, techniques et procédures (TTP) décrivent au contraire le \emph{comportement} de
+l'attaquant --- par exemple l'exécution de PowerShell avec une commande encodée en Base64
+(technique T1059.001 associée à l'obfuscation T1027.010). Elles sont plus difficiles à
+changer et donc plus robustes pour la détection, mais plus difficiles à reconnaître
+automatiquement. Une investigation de qualité mobilise les deux : les IOC pour la
+recherche exacte dans les journaux et la Threat Intelligence, les TTP pour l'interprétation
+et la priorisation. La plateforme reflète cette dualité : les IOC sont recherchés par
+correspondance exacte, jamais par similarité sémantique, tandis que les TTP sont
+rattachées par la base de connaissances.
+
+\section{Security Operations Center}
+
+\subsection{Définition et rôle d'un SOC}
+
+Un SOC est une capacité organisationnelle chargée de surveiller, détecter, analyser et
+répondre aux incidents de sécurité, de manière continue \cite{zimmerman2014soc}. L'étude
+systématique de Vielberth et al.\ identifie quatre dimensions constitutives d'un SOC ---
+les personnes, les processus, la technologie et la gouvernance --- et souligne que la
+technologie seule ne suffit pas : la valeur d'un SOC tient à la qualité des processus et à
+la compétence des analystes \cite{vielberth2020soc}.
+
+\subsection{Organisation et fonctionnement}
+
+Les SOC s'organisent généralement en niveaux. Le niveau~1 assure le tri des alertes : il
+écarte les faux positifs évidents et transmet les cas suspects. Le niveau~2 conduit les
+investigations approfondies, reconstitue la chronologie et décide des mesures de
+confinement. Le niveau~3 regroupe les experts (recherche de menaces, rétro-ingénierie,
+amélioration des détections). Autour de ces niveaux gravitent des fonctions de
+renseignement sur la menace, d'ingénierie de détection et de pilotage. La plateforme
+développée vise explicitement le travail des niveaux~1 et~2 : elle prépare
+l'investigation et propose une conclusion argumentée, mais la validation et la réponse
+restent aux analystes.
+
+\subsection{Cycle de traitement des incidents}
+
+Le cycle de référence décrit par le NIST SP 800-61 Rev.~2 comprend quatre phases :
+préparation ; détection et analyse ; confinement, éradication et rétablissement ; activité
+post-incident \cite{nist80061r2}. La révision~3 ne remplace pas ce cycle par un autre
+modèle linéaire : elle intègre la réponse aux incidents aux fonctions du CSF~2.0 et la
+rattache aux catégories \og Détecter \fg{} (DE), \og Répondre \fg{} (RS) et \og Rétablir
+\fg{} (RC), en insistant sur l'amélioration continue \cite{nist80061r3}. La
+\cref{fig:cycle-incident} synthétise ce cycle et situe le périmètre de la plateforme.
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[node distance=6mm and 10mm]
+\node[blocg,minimum width=30mm] (prep) {Préparation};
+\node[bloc,right=of prep,minimum width=30mm] (det) {Détection\\et analyse};
+\node[blocg,right=of det,minimum width=30mm] (conf) {Confinement,\\éradication,\\rétablissement};
+\node[blocg,right=of conf,minimum width=26mm] (post) {Activité\\post-incident};
+\draw[fleche] (prep) -- (det);
+\draw[fleche] (det) -- (conf);
+\draw[fleche] (conf) -- (post);
+\draw[fleche] (conf.south) -- ++(0,-6mm) -| (det.south);
+\draw[fleche] (post.north) -- ++(0,14mm) -| (prep.north);
+\node[zone,draw=Vert,fit=(det),inner sep=6pt,label={[font=\scriptsize,color=Vert]above:automatisé par la plateforme}] {};
+\node[etiq,below=9mm of conf] {proposé à l'analyste\\(jamais exécuté)};
+\end{tikzpicture}
+\caption{Cycle de traitement des incidents et périmètre de la plateforme}
+\label{fig:cycle-incident}
+\source{réalisation personnelle d'après NIST SP 800-61 \cite{nist80061r2,nist80061r3}.}
+\end{figure}
+
+\subsection{Rôle de l'analyste SOC}
+
+Lors d'une investigation, l'analyste formule des hypothèses (vrai positif, faux positif,
+activité administrative légitime), puis recherche les éléments qui les confirment ou les
+réfutent. Il interroge le SIEM sur une fenêtre de temps autour de l'alerte, reconstruit
+l'arbre des processus, vérifie la réputation des indicateurs externes, consulte la
+documentation de la règle et les référentiels d'attaque, et rédige enfin une conclusion
+qui doit pouvoir être relue et contestée. Cette démarche hypothético-déductive, fondée
+sur des preuves, est celle que l'agent développé cherche à reproduire, avec la même
+exigence de traçabilité.
+
+\subsection{Difficultés et limites des investigations traditionnelles}
+
+Trois difficultés reviennent dans la littérature. La \emph{fatigue d'alerte} d'abord :
+l'étude d'Alahmadi et al.\ auprès d'analystes SOC rapporte que la majorité des alarmes
+traitées sont des faux positifs, ce qui érode la confiance dans les outils et l'attention
+portée aux signaux \cite{alahmadi2022falsepositives}. Le \emph{coût du contexte} ensuite :
+Hassan et al.\ montrent que replacer une alerte dans son contexte de provenance permet de
+réduire fortement le nombre de faux positifs, mais que cette reconstitution est coûteuse si
+elle est manuelle \cite{hassan2019nodoze}. La \emph{variabilité} enfin : sans procédure
+explicite ni trace des raisonnements, la qualité d'une investigation dépend de
+l'expérience de l'analyste et reste difficile à auditer.
+
+\section{Systèmes SIEM}
+
+\subsection{Définition}
+
+Un SIEM est un système qui centralise les journaux de sécurité, les normalise, les stocke,
+les corrèle et produit des alertes et des rapports \cite{bhatt2014siem}. Il associe deux
+fonctions historiquement distinctes : la gestion des informations de sécurité (collecte et
+conservation des journaux, conformité) et la gestion des événements de sécurité
+(corrélation et alerte en temps réel). Le guide NIST SP 800-92 décrit les bonnes pratiques
+de gestion des journaux sur lesquelles reposent ces fonctions \cite{nist80092}.
+
+\subsection{Architecture générale}
+
+Un SIEM comprend des collecteurs (agents installés sur les hôtes ou réception de flux
+syslog), un moteur d'analyse qui applique des décodeurs et des règles, un stockage indexé
+qui permet la recherche, et une interface de visualisation. Les alertes peuvent être
+transmises à des systèmes tiers --- plateformes d'orchestration (SOAR), outils de
+ticketing, ou, comme ici, une plateforme d'investigation --- par des mécanismes
+d'intégration.
+
+\subsection{Collecte et normalisation des événements}
+
+Les journaux bruts sont hétérogènes : un échec d'authentification SSH, un événement
+Sysmon de création de processus et un enregistrement auditd n'ont ni le même format ni le
+même vocabulaire. La normalisation extrait des champs communs (horodatage, hôte,
+utilisateur, adresse source, processus, ligne de commande) qui rendent la corrélation
+possible. La plateforme s'appuie sur cette normalisation effectuée par Wazuh, puis la
+complète par sa propre extraction d'entités (\cref{chap:developpement}).
+
+\subsection{Corrélation des alertes}
+
+La corrélation relie des événements distincts pour détecter un comportement qu'aucun ne
+révèle isolément. Elle peut être \emph{temporelle} (plusieurs événements dans une
+fenêtre), \emph{par entité} (même hôte, même utilisateur, même adresse source) ou
+\emph{séquentielle} (un ordre attendu, comme des échecs d'authentification suivis d'une
+réussite). Les règles Wazuh intègrent une forme de corrélation par fréquence : la règle
+5712, par exemple, se déclenche lorsque la règle 5710 est observée huit fois en
+120~secondes depuis la même adresse \cite{wazuhruleset}. La plateforme ajoute une
+corrélation de niveau incident, qui regroupe des alertes de règles différentes.
+
+\subsection{Détection des incidents}
+
+Les règles de détection peuvent être fondées sur des signatures (motif connu), sur des
+seuils (fréquence anormale) ou sur des comportements (enchaînement d'actions). Les
+formats de règles portables comme Sigma \cite{sigmahq} ou les dépôts publics d'Elastic
+\cite{elasticrules} et de Splunk \cite{splunkcontent} capitalisent cette connaissance de
+détection ; ils constituent une source précieuse pour expliquer ce qu'une alerte cherche à
+détecter et comment d'autres équipes détectent le même comportement.
+
+\subsection{Avantages et limites}
+
+Le SIEM apporte la centralisation, la conservation et une détection en temps réel. Ses
+limites sont bien connues : forte proportion de faux positifs, règles qui exigent un
+réglage permanent, et surtout absence d'\emph{explication} --- l'alerte indique qu'une
+règle a été satisfaite, non pourquoi le comportement est dangereux ni quoi vérifier
+ensuite. C'est précisément l'espace que la plateforme cherche à combler.
+
+\section{Présentation de Wazuh}
+
+\subsection{Architecture de Wazuh}
+
+Wazuh est une plateforme libre de sécurité qui assure la détection d'intrusions, l'analyse
+de journaux, le contrôle d'intégrité des fichiers, la détection de vulnérabilités et la
+conformité \cite{wazuhcomponents}. Son architecture comprend quatre composants, représentés
+sur la \cref{fig:wazuh-archi}.
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[node distance=8mm and 12mm]
+\node[blocg,minimum width=26mm] (a1) {Agent Wazuh\\(Windows)};
+\node[blocg,below=4mm of a1,minimum width=26mm] (a2) {Agent Wazuh\\(Linux)};
+\node[blocg,below=4mm of a2,minimum width=26mm] (a3) {Syslog /\\équipements};
+\node[bloc,right=16mm of a2,minimum width=34mm,minimum height=22mm] (mgr) {Wazuh Manager\\\scriptsize décodeurs, règles,\\\scriptsize intégrations};
+\node[base,right=16mm of mgr,minimum width=30mm] (idx) {Wazuh Indexer\\\scriptsize wazuh-alerts-*\\\scriptsize wazuh-archives-*};
+\node[bloc,above=8mm of idx,minimum width=30mm] (dash) {Wazuh Dashboard};
+\node[blocv,below=10mm of mgr,minimum width=34mm] (ext) {Intégration externe\\\scriptsize (webhook JSON)};
+\draw[fleche] (a1) -- (mgr);
+\draw[fleche] (a2) -- (mgr);
+\draw[fleche] (a3) -- (mgr);
+\draw[fleche] (mgr) -- node[etiq,above]{Filebeat} (idx);
+\draw[fleche] (idx) -- (dash);
+\draw[fleche] (mgr) -- (ext);
+\end{tikzpicture}
+\caption{Architecture fonctionnelle de Wazuh}
+\label{fig:wazuh-archi}
+\source{réalisation personnelle d'après la documentation Wazuh \cite{wazuhcomponents,wazuhintegration}.}
+\end{figure}
+
+\subsection{Wazuh Manager}
+
+Le gestionnaire reçoit les événements des agents, les décode, applique les règles et
+génère les alertes. Il héberge aussi les modules d'intégration qui transmettent les
+alertes à des services externes et le module de détection des vulnérabilités
+\cite{wazuhintegration,wazuhvuln}.
+
+\subsection{Wazuh Agent}
+
+L'agent, installé sur chaque hôte surveillé, collecte les journaux (journal d'événements
+Windows, canal Sysmon, \fichier{/var/log/auth.log}, \fichier{audit.log}), surveille
+l'intégrité des fichiers et l'inventaire logiciel, puis transmet ces données au
+gestionnaire par un canal chiffré.
+
+\subsection{Indexer}
+
+L'indexeur, dérivé d'OpenSearch, stocke les alertes dans les index \code{wazuh-alerts-*},
+les événements archivés (lorsque l'archivage est activé) dans \code{wazuh-archives-*}, et
+l'état des vulnérabilités dans \code{wazuh-states-vulnerabilities-*}. C'est la source de
+faits que la plateforme interroge pendant les investigations.
+
+\subsection{Dashboard}
+
+Le tableau de bord offre une interface de recherche et de visualisation. Il n'est pas
+utilisé par la plateforme, qui dispose de sa propre interface orientée incidents.
+
+\subsection{Règles et décodeurs}
+
+Les décodeurs extraient des champs à partir des journaux bruts ; les règles, écrites en
+XML, combinent des conditions sur ces champs, un niveau de gravité de 0 à 15, des groupes,
+des correspondances de conformité et, depuis plusieurs versions, des rattachements à MITRE
+ATT\&CK \cite{wazuhruleset}. Les règles s'enchaînent par des relations de dépendance
+(\code{if\_sid}, \code{if\_matched\_sid}) et peuvent porter des conditions de fréquence et
+de fenêtre temporelle. Cette structure explique un choix important du projet : une règle
+Wazuh ne doit pas être découpée en fragments de texte arbitraires, car sa signification
+tient à l'ensemble de ses conditions et à ses relations avec ses règles parentes.
+
+\subsection{Génération des alertes}
+
+Une alerte Wazuh est un document JSON qui contient l'horodatage, l'agent (nom, adresse),
+la règle (identifiant, niveau, description, groupes, techniques MITRE), les champs décodés
+(\code{data.srcip}, \code{data.win.eventdata.commandLine}\ldots) et le journal d'origine
+(\code{full\_log}). C'est ce document que la plateforme reçoit et normalise.
+
+\subsection{API et mécanismes d'intégration}
+
+Wazuh offre deux voies d'intégration exploitées par la plateforme. Le gestionnaire peut
+exécuter un script d'intégration personnalisé pour chaque alerte satisfaisant un filtre
+(niveau, groupe, règle) et la transmettre par HTTP \cite{wazuhintegration} : c'est le
+mécanisme de \emph{webhook} utilisé ici. L'indexeur expose par ailleurs l'API de recherche
+d'OpenSearch, que la plateforme interroge en lecture seule pour relever périodiquement les
+nouvelles alertes et pour rechercher les événements pendant une investigation.
+
+\section{Intelligence artificielle en cybersécurité}
+
+\subsection{Machine Learning}
+
+L'apprentissage automatique est employé depuis longtemps en détection d'intrusions, pour
+classer des flux réseau ou détecter des anomalies de comportement \cite{buczak2016survey}.
+Sommer et Paxson ont cependant montré que la détection d'intrusions se prête mal à
+l'apprentissage \og en monde fermé \fg{} : le coût élevé des erreurs, la rareté des
+attaques étiquetées, la dérive des données et la difficulté d'interpréter les décisions
+limitent l'adoption opérationnelle \cite{sommer2010closedworld}. Ces critiques restent
+pertinentes : elles plaident pour des systèmes dont les conclusions sont explicables et
+vérifiables.
+
+\subsection{Deep Learning}
+
+Les réseaux profonds ont amélioré la représentation de données complexes (séquences de
+journaux, binaires, trafic). L'architecture Transformer, fondée sur le mécanisme
+d'attention \cite{vaswani2017attention}, a rendu possible l'entraînement de modèles de
+langage de très grande taille.
+
+\subsection{Traitement automatique du langage naturel}
+
+Une grande partie de l'information utile en sécurité est textuelle : descriptions de
+règles, rapports de menaces, documentation de techniques, procédures. Les représentations
+vectorielles de phrases (\EN{embeddings}) permettent de comparer des textes selon leur sens
+plutôt que selon leurs mots \cite{reimers2019sbert}, ce qui est à la base de la recherche
+sémantique utilisée dans ce projet.
+
+\subsection{Large Language Models}
+
+Les LLM sont des modèles Transformer entraînés sur de très grands corpus à prédire le mot
+suivant ; au-delà d'une certaine taille, ils deviennent capables de suivre des
+instructions et de résoudre des tâches à partir de quelques exemples \cite{brown2020gpt3}.
+Les modèles ouverts comme la famille Llama \cite{grattafiori2024llama3} peuvent être
+exécutés localement ou consommés par des API compatibles. Le projet utilise par défaut le
+modèle \code{llama-3.3-70b-versatile} via l'API de Groq \cite{groqdocs}, et prévoit
+l'exécution locale via Ollama \cite{ollamadocs}.
+
+\subsection{Applications de l'IA dans les SOC}
+
+Les usages de l'IA en SOC couvrent le tri et la priorisation des alertes, l'enrichissement
+automatique, la génération de résumés d'incidents, l'aide à la rédaction de requêtes de
+recherche et la cartographie vers ATT\&CK. Les LLM ajoutent la capacité de produire une
+narration argumentée à partir d'éléments hétérogènes, ce qui correspond à la partie la plus
+coûteuse du travail d'investigation.
+
+\subsection{Limites des LLM en cybersécurité}
+
+Ces modèles présentent quatre limites majeures pour un usage en SOC. Ils
+\emph{hallucinent} : ils peuvent produire des affirmations fausses formulées avec
+assurance \cite{ji2023hallucination}. Leurs \emph{connaissances sont figées} et ne
+couvrent ni les menaces récentes ni l'infrastructure surveillée. Ils sont
+\emph{manipulables} par des instructions placées dans les données qu'ils lisent
+\cite{greshake2023indirect,perez2022ignore}. Enfin, leur emploi via une API externe pose
+une question de \emph{confidentialité} des journaux transmis. Chacune de ces limites
+trouve une réponse dans l'architecture proposée : ancrage obligatoire dans des preuves,
+base de connaissances externe, passerelle de contrôle indépendante du modèle et
+pseudonymisation.
+
+\section{Agents intelligents}
+
+\subsection{Définition}
+
+Un agent est une entité qui perçoit son environnement et agit sur lui pour atteindre des
+objectifs \cite{russell2020aima}. Wooldridge et Jennings en retiennent quatre propriétés :
+autonomie, réactivité, proactivité et capacité sociale \cite{wooldridge1995agents}. Un
+agent fondé sur un LLM utilise le modèle comme organe de décision et dispose d'outils
+pour agir \cite{wang2024agentsurvey}.
+
+\subsection{Architecture d'un agent}
+
+L'architecture typique d'un agent fondé sur un LLM comprend un module de profil (rôle,
+consignes), une mémoire, un module de planification et un module d'action qui appelle des
+outils \cite{wang2024agentsurvey}. Dans le projet, le rôle est défini par le prompt
+système versionné, la mémoire par l'état du graphe et par la mémoire de preuves, la
+planification par le nœud \code{plan} et l'action par les appels à la passerelle.
+
+\subsection{Planification}
+
+La planification consiste à décomposer un objectif en étapes. Elle peut être faite en une
+fois ou révisée au fil des observations. Le paradigme ReAct entrelace raisonnement et
+action : le modèle formule une réflexion, choisit une action, observe le résultat puis
+raisonne à nouveau \cite{yao2023react}. L'agent du projet suit une variante plus
+structurée : un plan explicite est d'abord produit, puis révisé, avec une justification
+consignée à chaque révision.
+
+\subsection{Mémoire et utilisation des outils}
+
+L'utilisation d'outils permet au modèle d'accéder à des informations et capacités qu'il ne
+possède pas \cite{schick2023toolformer}. Elle introduit cependant un risque : si le modèle
+décide seul de ses appels, une erreur ou une manipulation peut déclencher une action
+indésirable. Dans le projet, les outils sont décrits par des schémas stricts et chaque
+appel passe par une passerelle qui en décide indépendamment du modèle.
+
+\subsection{Raisonnement}
+
+Le raisonnement d'un agent d'investigation est de nature abductive : il cherche
+l'explication la plus plausible des observations. Pour qu'il reste contrôlable, il doit
+distinguer les faits observés, les déductions et les hypothèses non vérifiées. Le modèle
+de rapport du projet impose explicitement cette distinction (\code{observed},
+\code{inferred}, \code{hypothesis}), assortie d'un niveau de confiance.
+
+\subsection{Orchestration avec LangGraph}
+
+LangGraph est une bibliothèque qui représente un agent comme un graphe d'états : les nœuds
+sont des fonctions qui lisent et modifient un état partagé, et les arêtes, éventuellement
+conditionnelles, déterminent le nœud suivant \cite{langgraphdocs}. Cette représentation
+rend le flot de contrôle explicite et testable, à la différence d'une boucle libre où le
+modèle décide de tout. Elle convient donc à un contexte où l'on doit pouvoir dire à tout
+moment dans quel état se trouve l'investigation et pourquoi elle s'est arrêtée.
+
+\subsection{Autonomie et supervision humaine}
+
+L'autonomie d'un agent doit être proportionnée au risque de ses actions. Le cadre NIST AI
+RMF recommande de définir clairement les rôles humains dans la supervision des systèmes
+d'IA \cite{nistairmf}. En sécurité, une action de confinement erronée peut interrompre un
+service critique : le projet retient donc des niveaux d'autonomie gradués, limités à la
+lecture, et une validation humaine pour toute exposition d'observables à l'extérieur.
+
+\section{Retrieval-Augmented Generation}
+
+\subsection{Définition et principe}
+
+La génération augmentée par récupération (RAG) combine un modèle de langage avec un
+mécanisme de recherche dans une base documentaire externe : avant de générer une réponse,
+le système récupère les passages pertinents et les fournit au modèle comme contexte
+\cite{lewis2020rag}. Le RAG répond à deux limites des LLM : il apporte des connaissances à
+jour et spécialisées sans réentraînement, et il permet de citer les sources de la réponse
+\cite{gao2023ragsurvey}.
+
+\subsection{Architecture générale}
+
+Un système RAG comprend une chaîne d'ingestion (collecte, découpage, vectorisation,
+indexation) et une chaîne de requête (formulation, recherche, sélection, construction du
+contexte, génération), représentées sur la \cref{fig:rag-generique}.
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[node distance=5mm and 7mm]
+\node[blocg] (docs) {Documents\\sources};
+\node[bloc,right=of docs] (chunk) {Découpage};
+\node[bloc,right=of chunk] (emb) {Embeddings\\+ index lexical};
+\node[base,right=of emb] (idx) {Index};
+\node[blocg,below=14mm of docs] (q) {Requête};
+\node[bloc,right=of q] (ret) {Recherche\\(dense, lexicale)};
+\node[bloc,right=of ret] (rr) {Fusion,\\reranking};
+\node[blocv,right=of rr] (llm) {LLM\\+ contexte};
+\node[blocg,right=of llm] (rep) {Réponse\\citée};
+\draw[fleche] (docs) -- (chunk); \draw[fleche] (chunk) -- (emb); \draw[fleche] (emb) -- (idx);
+\draw[fleche] (q) -- (ret); \draw[fleche] (ret) -- (rr); \draw[fleche] (rr) -- (llm); \draw[fleche] (llm) -- (rep);
+\draw[fleche] (idx) |- ($(ret.north)+(0,4mm)$) -- (ret.north);
+\node[etiq,above=1mm of chunk] {ingestion (hors ligne)};
+\node[etiq,below=1mm of rr] {requête (en ligne)};
+\end{tikzpicture}
+\caption{Architecture générique d'un système RAG}
+\label{fig:rag-generique}
+\source{réalisation personnelle d'après \cite{lewis2020rag,gao2023ragsurvey}.}
+\end{figure}
+
+\subsection{Embeddings}
+
+Un embedding est un vecteur dense qui représente un texte de sorte que des textes de sens
+voisin aient des vecteurs proches. Les encodeurs bi-encodeurs comme Sentence-BERT
+\cite{reimers2019sbert} ou DPR \cite{karpukhin2020dpr} encodent séparément la requête et
+les documents, ce qui permet de précalculer l'index. La famille BGE, présentée par Xiao et
+al.\ \cite{xiao2023cpack}, fournit des encodeurs compacts performants ; le projet utilise
+\code{BAAI/bge-small-en-v1.5}, de dimension 384, exécuté sur processeur au format ONNX.
+
+\subsection{Recherche vectorielle}
+
+La recherche vectorielle retrouve les documents dont l'embedding est le plus proche de
+celui de la requête, généralement au sens du cosinus. Pour passer à l'échelle, les bases
+vectorielles utilisent des index approchés comme HNSW \cite{malkov2020hnsw}. Qdrant, base
+vectorielle retenue, implémente ces index et permet d'associer à chaque vecteur une charge
+utile filtrable \cite{qdrantdocs}.
+
+\subsection{Recherche lexicale}
+
+La recherche lexicale compare les mots de la requête et des documents. La fonction BM25,
+issue du modèle probabiliste de pertinence, pondère chaque terme par sa fréquence dans le
+document, saturée, et par sa rareté dans le corpus (IDF), avec une normalisation par la
+longueur du document \cite{robertson2009bm25,manning2008ir}. Pour un terme $t$ de la
+requête $q$ et un document $d$ :
+\begin{equation}
+\mathrm{BM25}(d,q)=\sum_{t\in q}\mathrm{IDF}(t)\cdot\frac{f(t,d)\,(k_1+1)}{f(t,d)+k_1\left(1-b+b\,\frac{|d|}{\mathrm{avgdl}}\right)}
+\label{eq:bm25}
+\end{equation}
+où $f(t,d)$ est la fréquence du terme dans le document, $|d|$ sa longueur,
+$\mathrm{avgdl}$ la longueur moyenne, et $k_1$, $b$ des paramètres. La recherche lexicale
+excelle sur les identifiants exacts --- numéro de règle, identifiant de technique, nom de
+binaire --- que les embeddings représentent mal.
+
+\subsection{Recherche hybride}
+
+La recherche hybride combine les deux approches pour cumuler leurs forces : la recherche
+dense retrouve les reformulations, la recherche lexicale les correspondances exactes. Les
+travaux d'évaluation hétérogène comme BEIR montrent que BM25 reste un concurrent sérieux
+des encodeurs denses hors de leur domaine d'entraînement \cite{thakur2021beir}, et les
+représentations creuses apprises comme SPLADE \cite{formal2021splade} illustrent l'intérêt
+de conserver une dimension lexicale. Qdrant permet de stocker dans un même point un vecteur
+dense et un vecteur creux, et de fusionner les résultats \cite{qdranthybrid}.
+
+\subsection{Reciprocal Rank Fusion}
+
+La fusion par rang réciproque (RRF) combine plusieurs listes classées sans avoir à
+calibrer leurs scores, souvent incomparables \cite{cormack2009rrf}. Le score d'un document
+$d$ est :
+\begin{equation}
+\mathrm{RRF}(d)=\sum_{r\in R}\frac{1}{k+\mathrm{rang}_r(d)}
+\label{eq:rrf}
+\end{equation}
+où $R$ est l'ensemble des listes et $k$ une constante (60 dans l'article d'origine comme
+dans le projet). Bruch et al.\ analysent les fonctions de fusion et montrent que les
+fusions fondées sur les rangs sont robustes mais ignorent l'écart de scores, ce qui
+justifie l'ajout d'une étape de reranking \cite{bruch2023fusion}.
+
+\subsection{Reranking}
+
+Le reranking réordonne les premiers candidats à l'aide d'un modèle plus coûteux mais plus
+précis. Un \EN{cross-encoder} lit conjointement la requête et le document et produit un
+score de pertinence \cite{nogueira2019passage}. Le projet utilise un cross-encoder
+\code{ms-marco-MiniLM-L-6-v2}, modèle compact distillé selon l'approche MiniLM
+\cite{wang2020minilm} et entraîné sur MS MARCO \cite{nguyen2016msmarco}.
+
+\subsection{Limites du RAG}
+
+Le RAG ne garantit pas la véracité : il améliore la probabilité qu'une information
+correcte soit disponible dans le contexte, mais le modèle peut l'ignorer, la mal
+interpréter ou être distrait par des passages non pertinents
+\cite{shi2023distracted}. Les modèles exploitent aussi moins bien les informations
+placées au milieu d'un long contexte \cite{liu2024lostmiddle}. Enfin, la qualité dépend
+du découpage et des sources : une base mal structurée ou obsolète produit un contexte
+trompeur. Ces limites justifient, dans le projet, le découpage structurel, le reranking,
+la limitation du contexte et surtout la vérification des citations après génération.
+
+\section{Threat Intelligence}
+
+\subsection{Définition}
+
+Le renseignement sur la menace désigne l'information collectée, analysée et partagée sur
+les menaces, les acteurs et leurs modes opératoires, afin d'éclairer les décisions de
+défense \cite{nist800150}. Il se présente sous forme d'indicateurs (stratégique, tactique
+ou opérationnel) et s'échange dans des formats normalisés comme STIX~2.1 \cite{stix21}.
+
+\subsection{MITRE ATT\&CK}
+
+ATT\&CK est une base de connaissances des tactiques et techniques adverses, construite à
+partir d'observations réelles \cite{strom2018attack}. La matrice Entreprise organise les
+techniques par tactique (objectif de l'attaquant) ; chaque technique est décrite avec ses
+sous-techniques, ses procédures observées, ses sources de données, ses détections et ses
+mitigations. Le jeu de données STIX publié par MITRE \cite{mitrecti} utilisé par le projet,
+daté du 4~novembre 2026, comprend 706 techniques et sous-techniques et 15 tactiques ; dans
+cette version, la tactique historique \EN{Defense Evasion} est remplacée par deux tactiques,
+\EN{Stealth} et \EN{Defense Impairment}.
+
+\subsection{IOC et TTP dans le renseignement}
+
+Le renseignement opérationnel fournit des IOC directement exploitables, tandis que le
+renseignement tactique décrit les TTP. Les deux natures appellent des traitements
+différents : l'IOC se recherche exactement dans une base de réputation, la TTP se rattache
+par interprétation d'un comportement.
+
+\subsection{Sources ouvertes de renseignement}
+
+Le projet exploite plusieurs sources ouvertes ou gratuites : MISP, plateforme de partage
+d'indicateurs \cite{wagner2016misp} ; VirusTotal \cite{virustotalapi} et AbuseIPDB
+\cite{abuseipdb} pour la réputation des fichiers, adresses et domaines ; URLhaus,
+ThreatFox et MalwareBazaar d'abuse.ch \cite{abusech} pour les URL, IOC et échantillons
+malveillants ; le catalogue KEV de la CISA \cite{cisakev} et la NVD \cite{nvd} pour les
+vulnérabilités.
+
+\subsection{Enrichissement des investigations}
+
+L'enrichissement consiste à compléter une alerte par les informations externes qui
+éclairent sa gravité : une adresse connue comme serveur de commande, une empreinte
+détectée par de nombreux moteurs, une vulnérabilité exploitée par des rançongiciels. Il
+doit respecter une contrainte forte : ne jamais exposer à un tiers des observables
+internes (adresses privées, noms d'hôtes, comptes), sous peine de divulguer des
+informations sur l'infrastructure.
+
+\section{Sécurité et gouvernance des agents IA}
+
+\subsection{Prompt injection}
+
+L'injection de prompt consiste à insérer dans l'entrée d'un LLM des instructions qui
+détournent son comportement \cite{perez2022ignore}. Sa forme \emph{indirecte} est
+particulièrement dangereuse pour un agent d'investigation : l'attaquant place les
+instructions dans des données que l'agent lira plus tard --- une ligne de commande, un nom
+de fichier, un champ de journal \cite{greshake2023indirect}. Elle figure en tête du
+classement OWASP des risques des applications fondées sur des LLM \cite{owasptop10llm}.
+
+\subsection{Contrôle des outils}
+
+Le classement OWASP identifie aussi l'\og autonomie excessive \fg{} comme un risque
+majeur : un agent doté d'outils trop puissants ou de permissions trop larges peut causer
+des dommages même sans intention malveillante \cite{owasptop10llm}. La réponse consiste à
+limiter les outils au strict nécessaire, à valider leurs paramètres et à exiger une
+confirmation humaine pour les actions sensibles.
+
+\subsection{Gestion des permissions}
+
+Le principe de moindre privilège s'applique à l'agent comme à tout utilisateur : il ne doit
+disposer que des permissions nécessaires à sa tâche, et jamais de plus que l'analyste pour
+le compte duquel il agit. L'identité de l'analyste doit donc être authentifiée de façon
+fiable, par exemple via un fournisseur d'identité conforme à OpenID Connect
+\cite{oidccore,keycloakdocs}.
+
+\subsection{Traçabilité}
+
+La traçabilité exige que chaque décision puisse être reconstituée et que l'historique ne
+puisse pas être modifié sans détection. Les journaux sécurisés par chaînage cryptographique,
+dont les principes remontent aux travaux sur l'horodatage de documents
+\cite{haber1991timestamp} et sur les journaux d'audit sécurisés
+\cite{schneier1999auditlogs}, répondent à cette exigence : chaque entrée inclut
+l'empreinte de la précédente, de sorte qu'une modification rompt la chaîne.
+
+\subsection{Human-in-the-Loop}
+
+La supervision humaine (\EN{human-in-the-loop}) place l'humain au point de décision pour
+les actions à risque. Elle doit être conçue pour rester effective : une demande de
+validation doit être compréhensible (outil, paramètres, justification, règle de politique
+concernée), bornée dans le temps, et son absence de réponse doit être interprétée comme un
+refus.
+
+\section{Comparaison des approches existantes}
+
+Le \cref{tab:comparaison-approches} compare quatre manières d'aborder l'investigation des
+alertes, selon des critères tirés des sections précédentes.
+
+\begin{table}[htbp]
+\centering
+\caption{Comparaison des approches d'investigation des alertes}
+\label{tab:comparaison-approches}
+\small
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{2.9cm}XXXX@{}}
+\toprule
+\textbf{Critère} & \textbf{Manuelle (SIEM seul)} & \textbf{LLM seul} & \textbf{LLM + RAG} & \textbf{Agent + RAG + gouvernance} \\
+\midrule
+Accès aux faits du SIEM & oui, manuel & non & non (sauf si indexés) & oui, par outils contrôlés \\
+Connaissances à jour & selon l'analyste & figées & oui & oui \\
+Explication argumentée & variable & oui & oui & oui, avec preuves citées \\
+Risque d'hallucination & faible & élevé & réduit & réduit et vérifié a posteriori \\
+Résistance à l'injection & sans objet & faible & faible & contrôle hors LLM \\
+Traçabilité & selon les procédures & faible & partielle & journal chaîné \\
+Coût humain & élevé & faible & faible & faible (validation) \\
+\bottomrule
+\end{tabularx}
+\source{analyse personnelle.}
+\end{table}
+
+L'approche manuelle reste la référence en qualité de jugement, mais ne passe pas à
+l'échelle. Le LLM seul est rapide mais aveugle à l'infrastructure et sujet aux
+hallucinations. Le RAG apporte les connaissances mais pas les faits. L'agent outillé
+comble cette lacune en interrogeant le SIEM, à condition d'être encadré : c'est la
+combinaison retenue, dont la valeur dépend autant de la gouvernance que de l'intelligence
+du modèle.
+
+\section{Conclusion}
+
+Ce chapitre a établi les fondements nécessaires à la suite du mémoire. Le SOC et le SIEM
+fournissent le cadre opérationnel et la source des faits ; Wazuh en est une implémentation
+libre dont les règles structurées et les mécanismes d'intégration se prêtent à une
+automatisation. Les LLM apportent une capacité de raisonnement et de rédaction, mais leurs
+limites imposent de les ancrer dans des preuves, de leur fournir des connaissances
+externes par le RAG et de les encadrer par une gouvernance indépendante. Le chapitre
+suivant traduit ces constats en besoins et en exigences.

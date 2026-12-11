@@ -1,0 +1,22 @@
+% Diagramme d'états d'un incident (app/pipeline.py, evidence/db.py : colonne status)
+\begin{tikzpicture}[every node/.style={font=\small}]
+  \node[circle,fill=BleuFonce,inner sep=3pt] (init) at (-1.2,0) {};
+  \node[etat] (col)    at (2.4,0)    {collecting\\\footnotesize regroupement des alertes};
+  \node[etat] (inv)    at (11.2,0)   {investigating\\\footnotesize investigation en cours};
+  \node[etat] (done)   at (11.2,-4.2) {investigated\\\footnotesize investigué, ticket à jour};
+  \node[etat, draw=Rouge, fill=OrangeClair] (err) at (2.4,-4.2) {error\\\footnotesize échec du démarrage ou de l'exécution};
+  \node[etat, fill=gray!15, draw=gray] (closed) at (16.2,-4.2) {closed\\\footnotesize clos par l'analyste};
+
+  \draw[fleche] (init) -- (col);
+  \node[etiq, below=1mm of init, anchor=north, xshift=4mm] {alerte $\geq$ seuil\\sans incident ouvert};
+  \draw[fleche] (col) -- node[etiq,above]{délai de regroupement écoulé\\et quota d'exécutions libre} (inv);
+  \draw[fleche] (inv.north) to[out=135,in=45]
+     node[etiq,above]{fin avec nouvelles alertes (\code{pending\_update}) ou redémarrage du serveur (reprise)} (col.north);
+  \draw[fleche] (inv) -- node[etiq,right]{fin (\code{completed}\\ou \code{stopped})} (done);
+  \draw[fleche] (inv.south west) -- node[etiq,sloped,above,pos=0.12]{échec} (err.north east);
+  \draw[fleche] (err) -- node[etiq,left]{nouvelle alerte\\$\geq$ seuil} (col);
+  \draw[fleche] (done.west) .. controls (7,-3.2) and (5,-1.6) .. (col.south east);
+  \node[etiq] at (7.0,-4.05) {nouvelle alerte $\geq$ seuil\\(réouverture)};
+  \draw[fleche] (done) -- node[etiq,above]{clôture} (closed);
+  \draw[flechep] (closed.north) |- node[etiq,right,pos=0.25]{relance manuelle\\(\code{/investigate})} (inv.east);
+\end{tikzpicture}

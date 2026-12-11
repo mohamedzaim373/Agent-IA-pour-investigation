@@ -1,0 +1,36 @@
+% Architecture globale : VM Wazuh, PC hôte (plateforme), services externes
+\begin{tikzpicture}[node distance=4mm and 6mm,font=\scriptsize]
+% --- VM Wazuh
+\node[bloc,minimum width=30mm] (mgr) {Wazuh Manager\\règles, décodeurs,\\intégration};
+\node[base,below=6mm of mgr,minimum width=30mm] (idx) {Wazuh Indexer\\:9200};
+\node[blocg,above=5mm of mgr,minimum width=30mm] (ag) {Agents Wazuh\\(Windows, Linux)};
+\node[zone,fit=(ag)(mgr)(idx),label={[font=\small\bfseries,color=Gris]above:VM Wazuh}] (vm) {};
+% --- Hôte
+\node[bloc,right=24mm of mgr,minimum width=36mm,minimum height=12mm] (api) {API FastAPI (:8000)\\réception, chaîne, vues,\\SSE \code{/api/stream}};
+\node[blocv,below=of api,minimum width=36mm] (agent) {Agent LangGraph\\qualifier · planifier · agir\\observer · conclure · valider};
+\node[blocr,below=9mm of agent,minimum width=36mm] (gw) {Passerelle d'outils\\politique · budgets · audit};
+\node[bloc,above=of api,minimum width=36mm] (ui) {Interface React\\(servie par FastAPI)};
+\node[blocp,right=6mm of agent,minimum width=27mm] (kb) {Base de connaissances\\Qdrant + BM25\\BGE + reranker};
+\node[base,right=6mm of gw,yshift=-3mm,minimum width=27mm] (db) {SQLite / PostgreSQL\\audit, preuves,\\incidents, tickets};
+\node[bloco,right=6mm of api,minimum width=27mm] (kc) {Keycloak (:8081)\\realm \og soc \fg};
+\node[bloco,right=6mm of ui,minimum width=27mm] (glpi) {GLPI (:8082)\\optionnel};
+\node[zone,fit=(ui)(api)(agent)(gw)(kb)(db)(kc)(glpi),label={[font=\small\bfseries,color=Gris]above:PC hôte (Docker Compose)}] (host) {};
+% --- Externes
+\node[blocg,below=12mm of gw,minimum width=36mm] (llm) {LLM : Groq (API)\\ou Ollama (local)};
+\node[blocg,right=6mm of llm,minimum width=40mm] (ti) {TI : VirusTotal, AbuseIPDB,\\abuse.ch, MISP, NVD};
+\node[zone,fit=(llm)(ti),label={[font=\small\bfseries,color=Gris]below:Services externes}] (ext) {};
+% --- Flux
+\draw[fleche] (ag) -- (mgr);
+\draw[fleche] (mgr) -- (idx);
+\draw[fleche] (mgr.east) -- node[etiq,above]{webhook}node[etiq,below]{X-Webhook-Token} (api.west);
+\draw[fleche] (gw.west) -| node[etiq,pos=0.25,above]{lecture seule} (idx.east);
+\draw[fleche] (ui) -- (api);
+\draw[fleche] (api) -- (agent);
+\draw[fleche] (agent) -- (gw);
+\draw[fleche] (api) -- (kc);
+\draw[fleche] (gw) -- (kb);
+\draw[fleche] (gw) -- (db);
+\draw[fleche] (api.north east) -- (glpi.west);
+\draw[fleche] (agent.west) -- ++(-4mm,0) |- node[etiq,pos=0.75,left]{pseudonymisé} (llm.west);
+\draw[fleche] (gw.south) -- ++(0,-5mm) -| (ti.north);
+\end{tikzpicture}
