@@ -20,6 +20,15 @@ COLLECTIONS: dict[str, str] = {
     "detection_guides": "Elastic Detection Rules, Splunk Security Content (détections et analytic stories)",
 }
 
+# Libellés courts affichés par l'interface (les descriptions ci-dessus détaillent le contenu)
+COLLECTION_LABELS: dict[str, str] = {
+    "wazuh_rules": "Règles Wazuh",
+    "mitre_attack": "MITRE ATT&CK",
+    "sigma_rules": "Sigma",
+    "incident_response": "Réponse aux incidents",
+    "detection_guides": "Guides de détection",
+}
+
 SEVERITIES = ("informational", "low", "medium", "high", "critical")
 
 _TECH_RE = re.compile(r"\bT\d{4}(?:\.\d{3})?\b", re.IGNORECASE)

@@ -3,12 +3,13 @@ import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import type { SSEEvent, SSEEventType } from "@/types/api";
 import { backend } from "./backend";
+import { liveFallback, onLive, onLiveReconnect } from "./live";
 import { refreshInvestigation, useMode } from "./queries";
 import { useSettings } from "./settings";
 
 export interface StreamState {
-  /** polling = événements de l'agent lus toutes les 2 s ; off = investigation close */
-  transport: "polling" | "off";
+  /** live = événements de l'agent poussés par le flux temps réel ; off = investigation close */
+  transport: "live" | "off";
   events: number;
   last: SSEEvent | null;
 }
@@ -46,8 +47,8 @@ function mapType(t: string): SSEEventType {
 }
 
 /**
- * Suivi temps réel d'une investigation : GET /api/investigations/{id}/events?after=N
- * toutes les 2 s. Chaque lot d'événements rafraîchit tous les onglets.
+ * Suivi temps réel d'une investigation : les événements de l'agent sont relus
+ * (GET /api/investigations/{id}/events?after=N) dès que le flux temps réel signale un changement.
  */
 export function useInvestigationStream(id: string, active: boolean): StreamState {
   const qc = useQueryClient();
@@ -62,10 +63,17 @@ export function useInvestigationStream(id: string, active: boolean): StreamState
       return;
     }
     let cancelled = false;
-    setState((s) => ({ ...s, transport: "polling" }));
+    setState((s) => ({ ...s, transport: "live" }));
     let after = 0;
     let first = true;
+    let running = false;
+    let again = false;
     const tick = async () => {
+      if (running) {
+        again = true; // une lecture est en cours : en relancer une à la fin, sans requêtes parallèles
+        return;
+      }
+      running = true;
       try {
         const evs = await backend.eventsAfter(id, after);
         const wasFirst = first;
@@ -81,14 +89,29 @@ export function useInvestigationStream(id: string, active: boolean): StreamState
         if (!wasFirst && evs.some((e) => e.type === "injection_detected")) toast.error("Tentative d'injection détectée dans les données : contenu traité comme donnée.");
         if (!wasFirst && mapped.some((e) => e.type === "completed")) toast.success(`Investigation ${id} terminée.`);
       } catch {
-        /* erreur transitoire : nouvel essai au prochain tour */
+        /* erreur transitoire : nouvelle lecture au prochain événement */
+      } finally {
+        running = false;
+        if (again && !cancelled) {
+          again = false;
+          void tick();
+        }
       }
     };
     void tick();
-    const poll = setInterval(() => void tick(), 2000);
+    const off = onLive((c) => {
+      if (c.investigation_id === id && (c.source === "run" || c.topics.includes("approvals"))) void tick();
+    });
+    const offRe = onLiveReconnect(() => void tick());
+    // Secours si le flux est coupé : relecture toutes les 5 s.
+    const fallback = setInterval(() => {
+      if (liveFallback(5000)() !== false) void tick();
+    }, 5000);
     return () => {
       cancelled = true;
-      clearInterval(poll);
+      off();
+      offRe();
+      clearInterval(fallback);
     };
   }, [id, active, mode, session, qc]);
 

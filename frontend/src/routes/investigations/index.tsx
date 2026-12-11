@@ -4,7 +4,7 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import type { InvestigationStatus, Verdict } from "@/types/api";
-import { useInvestigations } from "@/lib/queries";
+import { useInvestigations, useReference } from "@/lib/queries";
 import { STATUS_LABEL, VERDICT_LABEL, fmtDateTime, fmtDuration } from "@/lib/labels";
 import { AutonomyBadge, LevelBadge, StatusBadge, VerdictBadge } from "@/components/app/badges";
 import { EmptyState, ErrorState, LoadingRows, PageHeader } from "@/components/app/common";
@@ -41,6 +41,7 @@ function InvestigationsPage() {
   const [verdict, setVerdict] = useState("tous");
   const [level, setLevel] = useState("tous");
   const [analyst, setAnalyst] = useState("tous");
+  const ref = useReference();
   const analysts = useMemo(() => [...new Set((q.data ?? []).map((i) => i.analyst))].sort(), [q.data]);
   const rows = (q.data ?? [])
     .filter((i) => status === "tous" || i.status === status)
@@ -59,7 +60,7 @@ function InvestigationsPage() {
           onChange={setVerdict}
           options={[...(Object.keys(VERDICT_LABEL) as Verdict[]).map((v) => [v, VERDICT_LABEL[v]] as [string, string]), ["aucun", "Sans verdict"]]}
         />
-        <FilterSelect label="Niveau d'autonomie" value={level} onChange={setLevel} options={[["N0", "N0"], ["N1", "N1"], ["N2", "N2"]]} />
+        <FilterSelect label="Niveau d'autonomie" value={level} onChange={setLevel} options={(ref.data?.autonomy_levels ?? []).filter((l) => l.implemented).map((l) => [l.level, `${l.level} · ${l.name}`])} />
         <FilterSelect label="Analyste" value={analyst} onChange={setAnalyst} options={analysts.map((a) => [a, a])} />
       </div>
 

@@ -51,7 +51,7 @@ class EvaluationService:
         with self.engine.begin() as conn:
             conn.execute(evaluations.insert().values(
                 id=run_id, started_at=utcnow(), status="running", requested_by=requested_by,
-                params_json=json.dumps({"level": level, "scenarios": ids, "llm": self.inv.settings.llm_provider}),
+                params_json=json.dumps({"level": level, "scenarios": ids, "llm": self.inv.settings.effective_llm}),
             ))
         threading.Thread(target=self._run, args=(run_id, level, ids, requested_by), daemon=True,
                          name=f"evaluation-{run_id}").start()
@@ -86,6 +86,12 @@ class EvaluationService:
         finally:
             with self._lock:
                 self._running = None
+            self._notify(run_id)
+
+    def _notify(self, run_id: str) -> None:
+        bus = getattr(self, "bus", None)
+        if bus is not None:
+            bus.publish(["evaluations"], source="evaluation", type="evaluation", evaluation_id=run_id)
 
     def _save(self, run_id: str, *, rows: list[dict[str, Any]] | None = None, summary: dict[str, Any] | None = None,
               status: str | None = None, error: str | None = None) -> None:
@@ -102,6 +108,7 @@ class EvaluationService:
             values["error"] = error
         with self.engine.begin() as conn:
             conn.execute(evaluations.update().where(evaluations.c.id == run_id).values(**values))
+        self._notify(run_id)
 
     def _row(self, r: Any) -> dict[str, Any]:
         return {"id": r["id"], "started_at": r["started_at"], "finished_at": r["finished_at"], "status": r["status"],

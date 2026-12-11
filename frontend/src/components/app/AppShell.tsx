@@ -9,6 +9,8 @@ import { ROLE_LABEL } from "@/lib/labels";
 import { useApprovals, useConnectors, useHealth, usePipeline } from "@/lib/queries";
 import { getSession, setTheme, useSettings } from "@/lib/settings";
 import { accountUrl, logout } from "@/lib/auth";
+import { useLiveStatus, useLiveStream } from "@/lib/live";
+import { fmtAge } from "@/lib/labels";
 import { cn } from "@/lib/utils";
 import { ConnectorDot } from "./badges";
 import { EvidenceProvider } from "./evidence";
@@ -45,6 +47,13 @@ const NAV = [
 ] as const;
 
 function Logo() {
+  const health = useHealth();
+  const h = health.data;
+  // Sous-titre décrit d'après le service : source des alertes, modèle, outil de ticketing.
+  const subtitle = h
+    ? [h.backend === "simulation" ? "Laboratoire simulé" : "Wazuh", h.llm === "offline" ? "Agent à règles" : "Agent IA",
+       h.ticketing === "glpi" ? "GLPI" : "Tickets internes"].join(" · ")
+    : "…";
   return (
     <div className="flex items-center gap-3 px-4 pb-4 pt-5">
       <div className="relative grid size-9 shrink-0 place-items-center rounded-xl bg-sidebar-primary/15 text-sidebar-primary">
@@ -56,7 +65,7 @@ function Logo() {
       </div>
       <div className="leading-tight">
         <div className="font-display text-[15px] font-semibold text-sidebar-accent-foreground">SOC Investigator</div>
-        <div className="text-[11px] text-sidebar-foreground/60">Wazuh · Agent IA · GLPI</div>
+        <div className="text-[11px] text-sidebar-foreground/60">{subtitle}</div>
       </div>
     </div>
   );
@@ -134,10 +143,11 @@ function Header() {
   return (
     <header className="no-print sticky top-0 z-20 flex h-14 items-center gap-4 border-b border-border/60 bg-background/70 px-6 backdrop-blur-xl">
       <PipelineChip />
+      <LiveChip />
       <TooltipProvider delayDuration={200}>
         <Tooltip>
           <TooltipTrigger asChild>
-            <Link to="/settings" className="flex items-center gap-2 rounded-md px-2 py-1 text-xs text-muted-foreground hover:bg-accent">
+            <Link to="/settings" className="flex shrink-0 items-center gap-2 whitespace-nowrap rounded-md px-2 py-1 text-xs text-muted-foreground hover:bg-accent">
               {connectors.isPending ? <span className="size-2 animate-pulse rounded-full bg-muted-foreground" /> : connectors.error ? <ConnectorDot status="hors_ligne" /> : <ConnectorDot status={worst} />}
               Connecteurs
             </Link>
@@ -155,8 +165,8 @@ function Header() {
       </TooltipProvider>
 
       {health.data ? (
-        <span className="rounded border px-2 py-0.5 font-mono text-[11px] text-muted-foreground" title="Sources de données et modèle de langage du service">
-          {health.data.backend === "simulation" ? "laboratoire simulé" : "Wazuh réel"} · LLM {health.data.llm === "offline" && health.data.llm_configured === "groq" ? "règles (clé Groq absente)" : health.data.llm}
+        <span className="hidden max-w-[22rem] truncate whitespace-nowrap rounded border px-2 py-0.5 font-mono text-[11px] text-muted-foreground xl:inline" title="Sources de données et modèle de langage du service">
+          {health.data.backend === "simulation" ? "laboratoire simulé" : "Wazuh réel"} · LLM {health.data.llm_label ?? health.data.llm}
         </span>
       ) : null}
 
@@ -177,8 +187,8 @@ function Header() {
         </button>
         {session ? (
           <div className="flex items-center gap-3 border-l pl-4">
-            <div className="text-right leading-tight">
-              <div className="text-sm font-medium">{session.user.name}</div>
+            <div className="max-w-[11rem] text-right leading-tight">
+              <div className="truncate whitespace-nowrap text-sm font-medium" title={session.user.name}>{session.user.name}</div>
               <div className="text-[11px] text-muted-foreground">
                 {ROLE_LABEL[session.user.role]}
               </div>
@@ -221,11 +231,12 @@ function PipelineChip() {
   const investigating = d?.incidents.by_status["investigating"] ?? 0;
   const on = !!d?.config.enabled;
   return (
-    <Link to="/" className="flex items-center gap-2 rounded-full border border-border/70 bg-card/60 px-3 py-1 text-xs hover:border-primary/50">
+    <Link to="/" className="flex shrink-0 items-center gap-2 whitespace-nowrap rounded-full border border-border/70 bg-card/60 px-3 py-1 text-xs hover:border-primary/50"
+      title={d ? `${collecting} incident(s) en regroupement, ${investigating} en investigation` : undefined}>
       <span className={cn("live-dot size-2 rounded-full", on ? "bg-controle text-controle" : "bg-muted-foreground text-muted-foreground")} />
       <span className="font-medium">{!d ? "Chaîne…" : on ? "Chaîne active" : "Chaîne en pause"}</span>
       {d ? (
-        <span className="tabular text-muted-foreground">
+        <span className="tabular hidden text-muted-foreground 2xl:inline">
           · {collecting} en regroupement · {investigating} en investigation
         </span>
       ) : null}
@@ -243,10 +254,30 @@ export function ThemeSync() {
 }
 
 /** Coquille applicative : redirige vers /login sans session, sinon barre latérale + en-tête. */
+/** État du flux temps réel (Server-Sent Events) : connecté, connexion, coupé. */
+function LiveChip() {
+  const live = useLiveStatus();
+  const meta = {
+    live: { dot: "bg-controle text-controle live-dot", label: "Temps réel" },
+    connecting: { dot: "bg-collecte animate-pulse", label: "Connexion…" },
+    offline: { dot: "bg-attaque", label: "Temps réel coupé" },
+  }[live.status];
+  const title = live.status === "live"
+    ? `Flux temps réel connecté · ${live.received} changement(s) reçu(s)${live.lastAt ? ` · dernier ${fmtAge(live.lastAt)}` : ""}`
+    : live.status === "offline" ? "Flux interrompu : reconnexion automatique, relecture toutes les 10 s en attendant" : "Ouverture du flux temps réel";
+  return (
+    <span className="flex shrink-0 items-center gap-1.5 whitespace-nowrap text-xs text-muted-foreground" title={title} data-live={live.status}>
+      <span className={cn("size-2 rounded-full", meta.dot)} />
+      {meta.label}
+    </span>
+  );
+}
+
 export function AppShell({ children }: { children: ReactNode }) {
   const path = useRouterState({ select: (s) => s.location.pathname });
   const navigate = useNavigate();
   const { session } = useSettings();
+  useLiveStream();
   const [ready, setReady] = useState(false);
 
   useEffect(() => {

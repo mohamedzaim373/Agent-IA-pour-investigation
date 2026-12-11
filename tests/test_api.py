@@ -226,6 +226,9 @@ def test_webhook_alert_becomes_incident_investigation_and_ticket(client, scenari
     assert inc["report"]["summary"] and inc["alerts"][0]["id"] == "wazuh-live-0001"
     info = client.get(f"/api/investigations/{inc['investigation_id']}", headers=h(client)).json()
     assert info["analyst_id"] == "soc-duty" and info["autonomy_level"] == "N2"
+    # L'audit d'une investigation de la chaîne automatique est lisible par les analystes (travail commun du SOC)
+    trail = client.get(f"/api/audit?investigation_id={inc['investigation_id']}", headers=h(client))
+    assert trail.status_code == 200 and any(e["event_type"] == "run_end" for e in trail.json())
     ticket = inc["ticket_full"]
     assert ticket["provider"] == "internal" and ticket["status"] == "new" and inc["id"] in ticket["content"]
     # Une alerte déjà reçue n'est pas dupliquée
@@ -307,3 +310,18 @@ def test_frontend_is_served_at_the_root(client):
     assert res.status_code in {200, 503}
     if res.status_code == 200:
         assert "<div id=\"root\">" in res.text
+
+
+def test_reference_data_is_served_by_the_service(client):
+    ref = client.get("/api/reference", headers=h(client)).json()
+    names = [t["name"] for t in ref["attack"]["tactics"]]
+    assert names[0] == "Reconnaissance" and names[-1] == "Impact" and "Stealth" in names  # ordre de la matrice ATT&CK
+    assert [l["level"] for l in ref["autonomy_levels"]] == ["N0", "N1", "N2", "N3"]
+    assert next(l for l in ref["autonomy_levels"] if l["level"] == "N3")["implemented"] is False
+    assert {s["id"] for s in ref["ticket_statuses"]} >= {"new", "solved", "closed"}
+    assert {c["id"] for c in ref["kb_collections"]} >= {"wazuh_rules", "mitre_attack"}
+    assert ref["objectives"]["max_duration_s"] > 0
+    health = client.get("/api/health").json()  # route publique : configuration décrite sans secret
+    assert health["ticketing"] == "internal" and health["pipeline"]["window_min"] > 0 and health["llm_label"]
+    scen = client.get("/api/scenarios", headers=h(client)).json()
+    assert max(scen, key=lambda s: s["replay_alerts"])["id"] == "S6"

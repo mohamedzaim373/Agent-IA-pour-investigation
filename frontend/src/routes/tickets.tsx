@@ -3,7 +3,7 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { ExternalLink, RefreshCw, Ticket as TicketIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { usePipeline, useSyncTickets, useTickets } from "@/lib/queries";
+import { usePipeline, useReference, useSyncTickets, useTickets } from "@/lib/queries";
 import { fmtAge, fmtDateTime } from "@/lib/labels";
 import { cn } from "@/lib/utils";
 import { EmptyState, ErrorState, LoadingRows, PageHeader, StatCard } from "@/components/app/common";
@@ -15,17 +15,16 @@ export const Route = createFileRoute("/tickets")({
   component: TicketsPage,
 });
 
-const FILTERS = [
-  { v: "", l: "Tous" }, { v: "new", l: "Nouveaux" }, { v: "assigned", l: "En cours" }, { v: "waiting", l: "En attente" },
-  { v: "solved", l: "Résolus" }, { v: "closed", l: "Clos" },
-];
-
 function TicketsPage() {
   const q = useTickets();
   const p = usePipeline();
   const sync = useSyncTickets();
+  const ref = useReference();
   const [f, setF] = useState("");
-  const list = useMemo(() => (q.data ?? []).filter((t) => !f || t.status === f || (f === "assigned" && t.status === "planned")), [q.data, f]);
+  // Filtres : statuts déclarés par le service (GLPI), avec leur nombre de tickets.
+  const filters = useMemo(() => [{ v: "", l: "Tous", n: q.data?.length ?? 0 },
+    ...(ref.data?.ticket_statuses ?? []).map((st) => ({ v: st.id as string, l: st.label, n: (q.data ?? []).filter((t) => t.status === st.id).length }))], [ref.data, q.data]);
+  const list = useMemo(() => (q.data ?? []).filter((t) => !f || t.status === f), [q.data, f]);
   const all = q.data ?? [];
   const glpi = p.data?.config.ticketing === "glpi";
 
@@ -54,14 +53,14 @@ function TicketsPage() {
       </div>
 
       <div className="mb-3 flex flex-wrap gap-1.5">
-        {FILTERS.map((x) => (
+        {filters.map((x) => (
           <button
             key={x.v}
             type="button"
             onClick={() => setF(x.v)}
             className={cn("rounded-full border px-3 py-1 text-xs transition", f === x.v ? "border-primary bg-primary/15 text-primary" : "border-border text-muted-foreground hover:text-foreground")}
           >
-            {x.l}
+            {x.l} <span className="tabular opacity-70">{x.n}</span>
           </button>
         ))}
       </div>

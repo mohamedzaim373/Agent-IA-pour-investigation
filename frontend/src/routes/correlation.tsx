@@ -7,7 +7,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { EmptyState, ErrorState, Field, LoadingRows, PageHeader, Panel, QueryView } from "@/components/app/common";
 import { LevelBadge, Pill, type Tone } from "@/components/app/badges";
-import { useAlerts, useCorrelate, useCorrelation, useCorrelations, useHostVulnerabilities } from "@/lib/queries";
+import { useAlerts, useCorrelate, useCorrelation, useCorrelations, useHealth, useHostVulnerabilities } from "@/lib/queries";
 import type { Correlation, CorrelationCheck } from "@/types/api";
 import { cn } from "@/lib/utils";
 
@@ -39,7 +39,10 @@ function CorrelationPage() {
   const list = useCorrelations();
   const correlate = useCorrelate();
   const [selected, setSelected] = useState<string | undefined>(alert);
-  const [windowMin, setWindowMin] = useState(120);
+  // Fenêtre par défaut : celle de la corrélation automatique du service (PIPELINE_WINDOW_MIN).
+  const health = useHealth();
+  const [chosenWindow, setWindowMin] = useState<number | null>(null);
+  const windowMin = chosenWindow ?? health.data?.pipeline?.window_min ?? 30;
   const current = useCorrelation(id ?? null);
   const autoRun = useRef(false);
 
@@ -74,7 +77,7 @@ function CorrelationPage() {
               </Select>
               <label className="flex items-center gap-2 text-sm">
                 Fenêtre ±
-                <Input type="number" min={5} max={1440} value={windowMin} onChange={(e) => setWindowMin(Math.max(5, Math.min(1440, Number(e.target.value) || 120)))} className="w-24" aria-label="Fenêtre en minutes" />
+                <Input type="number" min={5} max={1440} value={windowMin} onChange={(e) => setWindowMin(Math.max(5, Math.min(1440, Number(e.target.value) || windowMin)))} className="w-24" aria-label="Fenêtre en minutes" />
                 min
               </label>
               <Button className="w-full" disabled={!selected || correlate.isPending} onClick={() => selected && run(selected)}>

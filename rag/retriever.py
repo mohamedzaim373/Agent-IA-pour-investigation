@@ -118,6 +118,7 @@ class AttackRAG:
         self.kb_sha256 = sha256_hex(str(len(kb.get("techniques", []))) + self.kb_version)
         self.techniques = {t["id"]: t for t in kb.get("techniques", [])}
         self.tactic_names = kb.get("tactics", {})
+        self.tactic_order = kb.get("tactic_order") or list(self.tactic_names)
         self.chunks: list[Chunk] = chunk_kb(kb)
         self.chunk_index = {c.chunk_id: i for i, c in enumerate(self.chunks)}
         texts = [c.text for c in self.chunks]

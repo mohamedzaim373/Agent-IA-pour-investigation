@@ -56,6 +56,8 @@ class IncidentEngine:
         self._opened: dict[str, float] = {}
         self._new_since: dict[str, int] = {}
         self._events: list[dict[str, Any]] = []
+        self._event_seq = 0
+        self.bus: Any = None  # app/live.py : chaque événement est aussi poussé en temps réel
         self._stop = threading.Event()
         self._threads: list[threading.Thread] = []
         self._poll_cursor: str | None = None
@@ -67,9 +69,19 @@ class IncidentEngine:
     # ------------------------------------------------------------------ événements
     def publish(self, kind: str, **data: Any) -> None:
         with self._lock:
-            self._events.append({"seq": len(self._events) + 1, "at": utcnow(), "type": kind, **data})
+            # Compteur monotone : la numérotation ne doit pas reculer quand l'historique est tronqué.
+            self._event_seq += 1
+            event = {"seq": self._event_seq, "at": utcnow(), "type": kind, **data}
+            self._events.append(event)
             if len(self._events) > 5000:
                 self._events = self._events[-4000:]
+        if self.bus is not None:
+            topics = ["pipeline", "incidents"]
+            if kind.startswith("ticket"):
+                topics.append("tickets")
+            if kind.startswith("alert"):
+                topics.append("alerts")
+            self.bus.publish(topics, source="pipeline", type=kind, event=event)
 
     def events(self, after: int = 0, limit: int = 200) -> list[dict[str, Any]]:
         with self._lock:

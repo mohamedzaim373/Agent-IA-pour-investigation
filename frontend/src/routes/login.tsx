@@ -6,6 +6,7 @@ import { authConfig, loginWithPassword, serviceReachable } from "@/lib/auth";
 import { useHealth } from "@/lib/queries";
 import { setSession } from "@/lib/settings";
 import { cn } from "@/lib/utils";
+import type { Health } from "@/types/api";
 
 export const Route = createFileRoute("/login")({
   head: () => ({ meta: [{ title: "Connexion · SOC Investigator" }] }),
@@ -59,12 +60,18 @@ function Radar() {
   );
 }
 
-const FLOW = [
-  { k: "01", t: "Alertes Wazuh", d: "reçues en direct (webhook + indexeur)" },
-  { k: "02", t: "Incident corrélé", d: "même hôte, IP ou compte dans la fenêtre" },
-  { k: "03", t: "Investigation IA", d: "agent Groq + RAG : règles, ATT&CK, procédures" },
-  { k: "04", t: "Ticket SOC", d: "ouvert dans GLPI avec verdict et preuves" },
-];
+/** Étapes de la chaîne, décrites d'après la configuration réelle du service (GET /api/health). */
+function flowOf(h: Health | undefined) {
+  if (!h) return [];
+  const p = h.pipeline;
+  const src = p?.sources.includes("indexeur") ? "webhook + lecture de l'indexeur" : "webhook de l'intégration Wazuh";
+  return [
+    { k: "01", t: h.backend === "simulation" ? "Alertes Wazuh (laboratoire simulé)" : "Alertes Wazuh", d: `reçues en direct (${src})${p ? `, niveau ≥ ${p.min_level}` : ""}` },
+    { k: "02", t: "Incident corrélé", d: p ? `même hôte, IP ou compte dans une fenêtre de ${p.window_min} min` : "même hôte, IP ou compte" },
+    { k: "03", t: "Investigation IA", d: `${h.llm_label ?? h.llm} + ${(h.knowledge_sources ?? []).join(", ") || "MITRE ATT&CK"}` },
+    { k: "04", t: "Ticket SOC", d: h.ticketing === "glpi" ? "ouvert dans GLPI avec verdict et preuves" : "ouvert dans l'application avec verdict et preuves" },
+  ];
+}
 
 function LoginPage() {
   const navigate = useNavigate();
@@ -136,7 +143,7 @@ function LoginPage() {
               <Radar />
             </div>
             <ol className="space-y-3">
-              {FLOW.map((f, i) => (
+              {flowOf(health.data).map((f, i) => (
                 <li key={f.k} className="enter-up flex gap-3" style={{ animationDelay: `${i * 90}ms` }}>
                   <span className="font-display tabular text-sm font-semibold text-primary">{f.k}</span>
                   <div>
@@ -251,7 +258,7 @@ function LoginPage() {
             {health.data ? (
               <>
                 <span className="live-dot size-2 rounded-full bg-controle text-controle" />
-                Service en ligne · {health.data.backend === "simulation" ? "laboratoire simulé" : "Wazuh connecté"} · LLM {health.data.llm === "offline" && health.data.llm_configured === "groq" ? "règles (clé Groq absente)" : health.data.llm}
+                Service en ligne · {health.data.backend === "simulation" ? "laboratoire simulé" : "Wazuh connecté"} · LLM {health.data.llm_label ?? health.data.llm}
               </>
             ) : health.error || !serviceReachable() ? (
               <span className="text-attaque-fg">Service injoignable : {health.error ? errorMessage(health.error) : "API hors ligne"}</span>

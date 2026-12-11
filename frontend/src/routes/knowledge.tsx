@@ -1,5 +1,5 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
-import { useState, type FormEvent } from "react";
+import { useMemo, useState, type FormEvent } from "react";
 import { BookOpen, Database, ExternalLink, FileCode2, Filter, Library, Loader2, RefreshCw, Search, ShieldAlert, Sparkles } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -10,7 +10,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { EmptyState, ErrorState, Field, LoadingRows, PageHeader, Panel, QueryView, StatCard } from "@/components/app/common";
 import { Pill, type Tone } from "@/components/app/badges";
-import { useAlertContext, useAlerts, useCve, useKbDocument, useKbReindex, useKbSearch, useKbStats, useMode } from "@/lib/queries";
+import { useAlertContext, useAlerts, useCve, useKbDocument, useKbReindex, useKbSearch, useKbStats, useMode, useReference } from "@/lib/queries";
 import { useSettings } from "@/lib/settings";
 import type { AlertContext, KbEvidenceHit, KbHit, KbSearchParams, KbStats } from "@/types/api";
 import { cn } from "@/lib/utils";
@@ -24,16 +24,14 @@ export const Route = createFileRoute("/knowledge")({
   component: KnowledgePage,
 });
 
-const COLLECTION_LABEL: Record<string, string> = {
-  wazuh_rules: "Règles Wazuh",
-  mitre_attack: "MITRE ATT&CK",
-  sigma_rules: "Sigma",
-  incident_response: "Réponse aux incidents",
-  detection_guides: "Guides de détection",
-};
-const SOURCE_TONE: Record<string, Tone> = {
-  Wazuh: "collecte", "MITRE ATT&CK": "agent", Sigma: "controle", Elastic: "ti", Splunk: "ti", NIST: "neutral", Playbook: "attaque",
-};
+/** Libellés des collections lus dans le service (GET /api/reference). */
+function useCollectionLabels(): Record<string, string> {
+  const ref = useReference();
+  return useMemo(() => Object.fromEntries((ref.data?.kb_collections ?? []).map((c) => [c.id, c.label])), [ref.data]);
+}
+// Couleur stable par source, quelle que soit la liste des sources présentes dans l'index.
+const TONES: Tone[] = ["collecte", "agent", "controle", "ti", "attaque", "neutral"];
+const toneOf = (source: string) => TONES[[...source].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7) % TONES.length]!;
 const STATUS_LABEL: Record<string, { label: string; tone: Tone }> = {
   ready: { label: "Index prêt", tone: "controle" },
   outdated: { label: "Index à mettre à jour", tone: "collecte" },
@@ -44,7 +42,7 @@ const STATUS_LABEL: Record<string, { label: string; tone: Tone }> = {
 };
 
 function SourcePill({ source }: { source: string }) {
-  return <Pill tone={SOURCE_TONE[source] ?? "neutral"}>{source}</Pill>;
+  return <Pill tone={toneOf(source)}>{source}</Pill>;
 }
 
 function KnowledgePage() {
@@ -90,6 +88,7 @@ function ReindexButton({ stats }: { stats?: KbStats }) {
 }
 
 function Overview({ s }: { s: KbStats }) {
+  const COLLECTION_LABEL = useCollectionLabels();
   const st = STATUS_LABEL[s.status] ?? { label: s.status, tone: "neutral" as Tone };
   const order = s.collections_order?.length ? s.collections_order : Object.keys(s.collections);
   const total = order.reduce((n, c) => n + (s.collections[c]?.documents ?? 0), 0);
@@ -125,6 +124,7 @@ function Overview({ s }: { s: KbStats }) {
 }
 
 function SearchPanel({ initial, onOpen }: { initial?: string; onOpen: (id: string) => void }) {
+  const COLLECTION_LABEL = useCollectionLabels();
   const [text, setText] = useState(initial ?? "");
   const [collections, setCollections] = useState<string[]>([]);
   const [source, setSource] = useState("all");
@@ -212,6 +212,7 @@ function SearchPanel({ initial, onOpen }: { initial?: string; onOpen: (id: strin
 }
 
 function HitCard({ h, onOpen }: { h: KbHit | KbEvidenceHit; onOpen: (id: string) => void }) {
+  const COLLECTION_LABEL = useCollectionLabels();
   return (
     <button type="button" onClick={() => onOpen(h.doc_id)} className="w-full rounded-md border bg-card p-3 text-left transition-colors hover:bg-accent/40" data-testid="kb-hit">
       <div className="flex flex-wrap items-center gap-1.5">

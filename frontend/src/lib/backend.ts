@@ -5,7 +5,7 @@ import type {
   PolicyDecision, RawChainRow, Report, RiskClass, Role, Scenario, Stats, SyncResult, TimelineEvent, TimelineView, ToolCall,
   Verdict, KbStats, KbSearchParams, KbSearchResult, KbDocument, AlertContext, CveInfo, Correlation, CorrelationSummary,
   HostVulnerability, ReportReference, ReportDetection, ReportVulnerability, ReportRisk, CorrelationInReport, User,
-  Incident, IncidentDetail, PipelineState, PipelineEvent, Ticket, TicketStatus, ReplayInfo,
+  Incident, IncidentDetail, PipelineState, PipelineEvent, Ticket, TicketStatus, ReplayInfo, Reference,
 } from "@/types/api";
 import { ApiError } from "./errors";
 import { getBaseUrl, getSession, setSession } from "./settings";
@@ -111,6 +111,14 @@ export function setTokenProvider(fn: () => Promise<string | undefined>) {
   tokenProvider = fn;
 }
 
+/** Ouvre le flux temps réel (Server-Sent Events) avec la même authentification que les autres requêtes. */
+export async function openStream(after: number, signal: AbortSignal): Promise<Response> {
+  const headers: Record<string, string> = { Accept: "text/event-stream", "X-SOC-Client": "1" };
+  const tok = await tokenProvider();
+  if (tok) headers["Authorization"] = `Bearer ${tok}`;
+  return fetch(`${getBaseUrl()}/stream?after=${after}`, { headers, credentials: "same-origin", cache: "no-store", signal });
+}
+
 async function http<T>(method: "GET" | "POST", path: string, body?: unknown, token?: string): Promise<T> {
   // X-SOC-Client : exigé par le service sur les requêtes modifiantes authentifiées par cookie (CSRF).
   const headers: Record<string, string> = { Accept: "application/json", "X-SOC-Client": "1" };
@@ -181,16 +189,12 @@ const OBS_TYPE: Record<string, Observable["type"]> = {
   ip: "ip", domain: "domaine", url: "url", sha256: "hash", sha1: "hash", md5: "hash", user: "compte", host: "hote",
   process: "processus", filename: "fichier", registry: "registre", email: "compte",
 };
-const TACTIC: Record<string, string> = {
-  "initial-access": "Initial Access", execution: "Execution", persistence: "Persistence", "privilege-escalation": "Privilege Escalation",
-  "defense-evasion": "Defense Evasion", "credential-access": "Credential Access", discovery: "Discovery", "lateral-movement": "Lateral Movement",
-  collection: "Collection", "command-and-control": "Command and Control", exfiltration: "Exfiltration", impact: "Impact",
-  reconnaissance: "Reconnaissance", "resource-development": "Resource Development", stealth: "Stealth", "defense-impairment": "Defense Impairment",
-};
 export const tactic = (t: string | undefined) => {
   if (!t) return "Autre";
+  // Nom ATT&CK tel que publié (« command-and-control » → « Command and Control ») ; l'ordre et la liste
+  // des tactiques viennent de la base ATT&CK du service (GET /api/reference).
   const key = t.toLowerCase().replace(/[_\s]+/g, "-");
-  return TACTIC[key] ?? key.split("-").map((w) => (w === "and" ? w : w.charAt(0).toUpperCase() + w.slice(1))).join(" ");
+  return key.split("-").map((w) => (w === "and" ? w : w.charAt(0).toUpperCase() + w.slice(1))).join(" ");
 };
 const changeText = (c: RawChange) => (typeof c === "string" ? c : [c.change, c.justification].filter(Boolean).join(" — "));
 
@@ -449,6 +453,7 @@ export const backend = {
   health: () => get<Health>("/health"),
   stats: () => get<Stats>("/stats"),
   labScenarios: () => get<LabScenario[]>("/scenarios"),
+  reference: () => get<Reference>("/reference"),
 
   // Alertes
   alerts: async (f: AlertFilters = {}) => {

@@ -96,7 +96,7 @@ function BackLink() {
 
 function StreamIndicator({ stream }: { stream: StreamState }) {
   if (stream.transport === "off") return null;
-  const label = "Suivi en direct (toutes les 2 s)";
+  const label = "Suivi en temps réel";
   return (
     <span className="inline-flex items-center gap-1.5 rounded border border-agent/40 bg-agent/10 px-2 py-0.5 text-[11px] text-agent-fg" title={stream.last ? `Dernier événement : ${stream.last.type}` : undefined}>
       <Radio className={cn("size-3", "animate-pulse")} />

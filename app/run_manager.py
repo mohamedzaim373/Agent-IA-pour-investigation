@@ -48,6 +48,18 @@ class RunManager:
         self.runs: dict[str, RunState] = {}
         self._lock = threading.Lock()
         self.on_finish = on_finish
+        self.listener: Callable[[str, dict[str, Any]], None] | None = None  # temps réel (app/live.py)
+
+    def _emit(self, run: RunState, event: dict[str, Any]) -> None:
+        """Ajoute un événement au fil de l'investigation et le pousse en temps réel."""
+        with self._lock:
+            event = dict(event, seq=len(run.events) + 1)
+            run.events.append(event)
+        if self.listener is not None:
+            try:
+                self.listener(run.investigation_id, event)
+            except Exception:  # pragma: no cover
+                pass
 
     def start(self, alert: dict[str, Any], *, analyst_id: str, autonomy_level: str | None,
               scenario: dict[str, Any] | None, metadata_extra: dict[str, Any] | None = None) -> RunState:
@@ -57,8 +69,7 @@ class RunManager:
             self.runs[inv_id] = run
 
         def on_event(event: dict[str, Any]) -> None:
-            with self._lock:
-                run.events.append(dict(event, seq=len(run.events) + 1))
+            self._emit(run, event)
 
         def job() -> None:
             run.status = "running"
@@ -97,11 +108,10 @@ class RunManager:
         if run is None or not run.active:
             return False
         run.directives.put(directive)
-        with self._lock:
-            run.events.append({"type": "directive", "seq": len(run.events) + 1, "at": utcnow(),
-                               "investigation_id": investigation_id, "directive_type": directive.get("type"),
-                               "text": directive.get("text", ""), "hypothesis_id": directive.get("hypothesis_id"),
-                               "analyst_id": directive.get("analyst_id")})
+        self._emit(run, {"type": "directive", "at": utcnow(),
+                         "investigation_id": investigation_id, "directive_type": directive.get("type"),
+                         "text": directive.get("text", ""), "hypothesis_id": directive.get("hypothesis_id"),
+                         "analyst_id": directive.get("analyst_id")})
         return True
 
     def stop(self, investigation_id: str, *, analyst_id: str, reason: str) -> bool:
@@ -113,9 +123,8 @@ class RunManager:
         for pending in self.approver.pending(investigation_id):
             self.approver.decide(pending["id"], approved=False, analyst_id=analyst_id,
                                  reason=f"investigation arrêtée : {reason}" if reason else "investigation arrêtée")
-        with self._lock:
-            run.events.append({"type": "stop_requested", "seq": len(run.events) + 1, "at": utcnow(),
-                               "investigation_id": investigation_id, "analyst_id": analyst_id, "reason": reason})
+        self._emit(run, {"type": "stop_requested", "at": utcnow(),
+                         "investigation_id": investigation_id, "analyst_id": analyst_id, "reason": reason})
         return True
 
     def shutdown(self) -> None:

@@ -196,7 +196,8 @@ export interface HostVulnerability {
   ransomware?: string | null; priority: string; priority_reason: string; description?: string; timestamp?: string | null;
 }
 export interface ConnectorHealth { name: string; role: string; detail: string; status: "ok" | "degrade" | "hors_ligne"; latency_ms: number; last_check: string }
-export interface Health { status: string; backend: string; llm: string; llm_configured?: string; llm_model: string; policy_version: string; attack_kb: string; database: string; auth: "token" | "keycloak" | "mixed" }
+export interface Health { status: string; backend: string; llm: string; llm_configured?: string; llm_model: string; llm_label?: string; ticketing?: string;
+  pipeline?: { enabled: boolean; window_min: number; min_level: number; autonomy: AutonomyLevel; sources: string[] }; knowledge_sources?: string[]; policy_version: string; attack_kb: string; database: string; auth: "token" | "keycloak" | "mixed" }
 export interface Scenario {
   id: string; name: string; technique: string; kind: "attaque" | "faux_positif" | "adversarial";
   expected_verdict: string; obtained_verdict: string; attack_precision: number; attack_recall: number;
@@ -220,7 +221,15 @@ export interface AlertFilters { level_min?: number; host?: string; q?: string; s
 export interface AuditFilters { investigation_id?: string; actor?: string; decision?: string }
 
 export interface LaunchResult { investigation_id: string; alert_id: string; autonomy_level: AutonomyLevel; notes: string[] }
-export interface LabScenario { id: string; name: string; description: string; kind: string; expected_verdict: string; techniques: string[] }
+export interface LabScenario { id: string; name: string; description: string; kind: string; expected_verdict: string; techniques: string[]; replay_alerts: number }
+export interface Reference {
+  attack: { version: string; tactics: { id: string; name: string }[] };
+  autonomy_levels: { level: AutonomyLevel; name: string; implemented: boolean }[];
+  ticket_statuses: { id: TicketStatus; label: string }[];
+  kb_collections: { id: string; label: string; description: string }[];
+  objectives: { max_duration_s: number };
+  ticketing: string;
+}
 export interface LaunchRequest { autonomy_level: AutonomyLevel; alert_id?: string; scenario_id?: string; alert?: Record<string, unknown> }
 export interface SyncResult { fetched: number; added: number; invalid: number }
 

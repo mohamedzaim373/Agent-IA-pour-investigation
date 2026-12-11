@@ -114,6 +114,8 @@ class Settings:
     pipeline_urgent_level: int = 12      # au-delà : délai de regroupement réduit à 10 s
     pipeline_poll_s: int = 30            # BACKEND=live : lecture périodique de wazuh-alerts-* (0 = désactivé)
     pipeline_max_parallel: int = 2       # investigations simultanées (quota du LLM)
+    simulation_seed_queue: bool = False  # True : file pré-remplie avec les alertes du laboratoire (tests, démonstration manuelle)
+    objective_duration_s: int = 600      # objectif de durée d'une investigation (ENF-02 : < 10 min)
     pipeline_autonomy: str = "N2"        # N2 : lectures internes + TI externe sous liste blanche, sans attente
 
     # --- Ticketing (un ticket par incident investigué) ---
@@ -233,6 +235,8 @@ def load_settings(**overrides) -> Settings:
         pipeline_poll_s=_env_int("PIPELINE_POLL_S", 30),
         pipeline_max_parallel=_env_int("PIPELINE_MAX_PARALLEL", 2),
         pipeline_autonomy=_env("PIPELINE_AUTONOMY", "N2").upper(),
+        objective_duration_s=_env_int("OBJECTIVE_DURATION_S", 600),
+        simulation_seed_queue=_env_bool("SIMULATION_SEED_QUEUE", False),
         ticketing=_env("TICKETING", "internal").lower(),
         glpi_url=_env("GLPI_URL"),
         glpi_app_token=_env("GLPI_APP_TOKEN"),

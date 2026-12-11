@@ -46,6 +46,18 @@ HASHED_FIELDS = (
 )
 
 
+# Abonnés aux nouvelles entrées, par base (temps réel de l'interface : app/live.py).
+_LISTENERS: dict[str, Any] = {}
+
+
+def set_listener(db_url: str, fn: Any) -> None:
+    """Un seul abonné par base : le service (re)créé remplace le précédent."""
+    if fn is None:
+        _LISTENERS.pop(db_url, None)
+    else:
+        _LISTENERS[db_url] = fn
+
+
 def _lock_for(url: str) -> threading.Lock:
     with _locks_guard:
         return _locks.setdefault(url, threading.Lock())
@@ -153,6 +165,12 @@ class AuditLog:
             }
             row["entry_hash"] = compute_entry_hash(row)
             conn.execute(audit_log.insert().values(**row))
+        listener = _LISTENERS.get(self.db_url)
+        if listener is not None:
+            try:
+                listener(row)
+            except Exception:  # pragma: no cover - le temps réel ne doit jamais bloquer la journalisation
+                pass
         return AuditEntry.from_row(row)
 
     # ------------------------------------------------------------------ lecture

@@ -3,7 +3,7 @@ import { Globe, Server } from "lucide-react";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import type { AttackMapping, Investigation, Nature, Observable } from "@/types/api";
-import { useAttack, useObservables, useTimeline } from "@/lib/queries";
+import { useAttack, useObservables, useReference, useTimeline } from "@/lib/queries";
 import { NATURE_LABEL, fmtDateTime, pct } from "@/lib/labels";
 import { EnrichVerdict, NatureBadge, Pill } from "@/components/app/badges";
 import { ConfidenceBar, CopyButton, EmptyState, Panel, QueryView } from "@/components/app/common";
@@ -198,28 +198,25 @@ export function TimelineTab({ inv }: { inv: Investigation }) {
 
 // --- ATT&CK ---------------------------------------------------------------------
 
-const TACTICS = [
-  "Initial Access", "Execution", "Persistence", "Privilege Escalation", "Defense Evasion", "Credential Access",
-  "Discovery", "Lateral Movement", "Collection", "Command and Control", "Exfiltration", "Impact",
-];
-
 export function AttackTab({ inv }: { inv: Investigation }) {
   const q = useAttack(inv.id);
+  const ref = useReference();
   const [selected, setSelected] = useState<AttackMapping | null>(null);
   const byTactic = useMemo(() => {
     const m = new Map<string, AttackMapping[]>();
     for (const t of q.data?.techniques ?? []) m.set(t.tactic, [...(m.get(t.tactic) ?? []), t]);
     return m;
   }, [q.data]);
-  // Colonnes Enterprise classiques, plus les tactiques renvoyées hors de cette liste (ex. « Stealth » des versions récentes d'ATT&CK).
+  // Colonnes dans l'ordre de la matrice de la base ATT&CK chargée par le service (version incluse),
+  // plus toute tactique rattachée qui n'y figurerait pas.
   const columns = useMemo(() => {
-    const extra = [...byTactic.keys()].filter((t) => !TACTICS.includes(t));
-    const at = TACTICS.indexOf("Defense Evasion") + 1;
-    return [...TACTICS.slice(0, at), ...extra, ...TACTICS.slice(at)];
-  }, [byTactic]);
+    const matrix = (ref.data?.attack.tactics ?? []).map((t) => t.name);
+    const extra = [...byTactic.keys()].filter((t) => !matrix.includes(t));
+    return [...matrix, ...extra];
+  }, [byTactic, ref.data]);
   return (
     <div className="space-y-4">
-      <Panel title="Matrice MITRE ATT&CK (Enterprise)" bodyClassName="p-3">
+      <Panel title={`Matrice MITRE ATT&CK (${ref.data?.attack.version ?? "Enterprise"})`} bodyClassName="p-3">
         <QueryView q={q}>
           {({ provisional, techniques: list }) => (
             <>

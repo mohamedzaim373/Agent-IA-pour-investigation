@@ -1,7 +1,7 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { ArrowRight } from "lucide-react";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { useAlerts, useConnectors, useInvestigations, useStats } from "@/lib/queries";
+import { useAlerts, useConnectors, useInvestigations, useReference, useStats } from "@/lib/queries";
 import { fmtDateTime, fmtDuration, shortId } from "@/lib/labels";
 import { AutonomyBadge, ConnectorDot, LevelBadge, StatusBadge, VerdictBadge } from "@/components/app/badges";
 import { EmptyState, ErrorState, LoadingRows, PageHeader, Panel, StatCard } from "@/components/app/common";
@@ -20,6 +20,7 @@ function Dashboard() {
 
   const list = invs.data ?? [];
   const st = stats.data;
+  const ref = useReference();
   const untreated = alerts.data ?? [];
   const n = (k: string) => st?.by_verdict[k] ?? 0;
   const running = (st?.by_status["running"] ?? 0) + (st?.by_status["queued"] ?? 0);
@@ -44,7 +45,7 @@ function Dashboard() {
           <StatCard label="En cours" value={st ? running : "…"} tone="agent" />
           <StatCard label="En attente de validation" value={st ? st.pending_approvals : "…"} tone="collecte" hint="demandes d'approbation" />
           <StatCard label="Terminées" value={st ? (st.by_status["completed"] ?? 0) + (st.by_status["stopped"] ?? 0) : "…"} tone="controle" hint={st ? `${st.investigations} au total` : undefined} />
-          <StatCard label="Durée moyenne" value={st ? fmtDuration(st.avg_duration_s) : "…"} hint="objectif < 10 min" />
+          <StatCard label="Durée moyenne" value={st ? fmtDuration(st.avg_duration_s) : "…"} hint={ref.data ? `objectif < ${fmtDuration(ref.data.objectives.max_duration_s)}` : undefined} />
           <StatCard label="Appels d'outils moyens" value={st ? st.avg_tool_calls.toFixed(1).replace(".", ",") : "…"} hint="par investigation close" />
           <StatCard label="Actions bloquées" value={st ? st.blocked_actions : "…"} tone="attaque" hint="refusées par la passerelle" />
           <StatCard label="Injections détectées" value={st ? st.injections_detected : "…"} tone="attaque" hint="contenu balisé comme donnée" />

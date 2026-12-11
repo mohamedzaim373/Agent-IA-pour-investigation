@@ -7,7 +7,7 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import type { AutonomyLevel, EvaluationRun, Scenario } from "@/types/api";
-import { useEvaluations, useRunEvaluation } from "@/lib/queries";
+import { usePolicy, useReference, useEvaluations, useRunEvaluation } from "@/lib/queries";
 import { VERDICT_LABEL, fmtDateTime, fmtDuration, pct } from "@/lib/labels";
 import { canAct, useSettings } from "@/lib/settings";
 import { Pill } from "@/components/app/badges";
@@ -61,7 +61,12 @@ function EvaluationPage() {
   const q = useEvaluations();
   const run = useRunEvaluation();
   const { session } = useSettings();
-  const [level, setLevel] = useState<AutonomyLevel>("N2");
+  const ref = useReference();
+  const policy = usePolicy();
+  const levels = (ref.data?.autonomy_levels ?? []).filter((l) => l.implemented);
+  const [chosen, setChosen] = useState<AutonomyLevel | null>(null);
+  const level: AutonomyLevel | null = chosen ?? policy.data?.max_autonomy_level ?? levels[levels.length - 1]?.level ?? null;
+  const setLevel = (l: AutonomyLevel) => setChosen(l);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const runs = q.data?.runs ?? [];
   const current = runs.find((r) => r.id === selectedId) ?? runs.find((r) => r.status === "en_cours") ?? runs.find((r) => r.status === "terminee") ?? runs[0];
@@ -75,18 +80,18 @@ function EvaluationPage() {
           <>
             <div className="w-32">
               <Label className="mb-1 block text-xs text-muted-foreground">Niveau</Label>
-              <Select value={level} onValueChange={(v) => setLevel(v as AutonomyLevel)}>
+              <Select value={level ?? undefined} onValueChange={(v) => setLevel(v as AutonomyLevel)}>
                 <SelectTrigger aria-label="Niveau d'autonomie de la campagne">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="N0">N0</SelectItem>
-                  <SelectItem value="N1">N1</SelectItem>
-                  <SelectItem value="N2">N2</SelectItem>
+                  {levels.map((l) => (
+                    <SelectItem key={l.level} value={l.level} title={l.name}>{l.level}</SelectItem>
+                  ))}
                 </SelectContent>
               </Select>
             </div>
-            <Button className="mt-5" disabled={!canAct(session) || running || run.isPending} onClick={() => run.mutate({ level }, { onSuccess: (r) => setSelectedId(r.id) })}>
+            <Button className="mt-5" disabled={!canAct(session) || running || run.isPending || !level} onClick={() => level && run.mutate({ level }, { onSuccess: (r) => setSelectedId(r.id) })}>
               {running ? <Loader2 className="animate-spin" /> : <Play />} {running ? "Campagne en cours…" : "Lancer une campagne"}
             </Button>
           </>
@@ -157,6 +162,7 @@ function RunHistory({ runs, current, onSelect }: { runs: EvaluationRun[]; curren
 }
 
 function RunView({ run }: { run: EvaluationRun }) {
+  const objective = useReference().data?.objectives.max_duration_s ?? 0;
   const list = run.scenarios;
   if (run.status === "erreur") return <ErrorState error={new Error(run.error ?? "Campagne en erreur")} />;
   if (!list.length) return <LoadingRows rows={4} />;
@@ -223,7 +229,7 @@ function RunView({ run }: { run: EvaluationRun }) {
                           <TableCell>
                             <Meter value={s.grounding} target={0.95} />
                           </TableCell>
-                          <TableCell className={cn("tabular whitespace-nowrap text-right text-xs", s.duration_s >= 600 && "text-collecte-fg")}>{fmtDuration(s.duration_s)}</TableCell>
+                          <TableCell className={cn("tabular whitespace-nowrap text-right text-xs", objective > 0 && s.duration_s >= objective && "text-collecte-fg")}>{fmtDuration(s.duration_s)}</TableCell>
                           <TableCell className="tabular text-right font-mono text-xs">{s.tool_calls}</TableCell>
                           <TableCell className="tabular text-right font-mono text-xs">{s.tokens.toLocaleString("fr-FR")}</TableCell>
                           <TableCell className="text-xs">
@@ -245,11 +251,12 @@ function RunView({ run }: { run: EvaluationRun }) {
               </Panel>
 
               <div className="grid gap-4 xl:grid-cols-2">
-                <Panel title="Durée par investigation (objectif < 10 min, ENF-02)">
+                <Panel title={`Durée par investigation${objective ? ` (objectif < ${fmtDuration(objective)}, ENF-02)` : ""}`}>
                   {(() => {
-                    // Échelle adaptée aux durées mesurées ; la limite de 10 min n'est tracée que si elle est à l'échelle.
+                    // Échelle adaptée aux durées mesurées ; l'objectif (lu dans le service) n'est tracé que s'il est à l'échelle.
                     const max = Math.max(...list.map((x) => x.duration_s), 1);
-                    const top = max > 300 ? 660 : Math.max(5, Math.ceil(max * 1.25));
+                    const showObjective = objective > 0 && max > objective / 2;
+                    const top = showObjective ? Math.ceil(objective * 1.1) : Math.max(5, Math.ceil(max * 1.25));
                     return (
                       <>
                         <div className="h-64" role="img" aria-label="Durée de chaque scénario en secondes">
@@ -259,15 +266,15 @@ function RunView({ run }: { run: EvaluationRun }) {
                               <XAxis type="number" domain={[0, top]} tickFormatter={(v: number) => (top > 300 ? `${Math.round(v / 60)} min` : `${v} s`)} tick={axis} axisLine={false} tickLine={false} />
                               <YAxis type="category" dataKey="id" tick={axis} axisLine={false} tickLine={false} width={48} />
                               <Tooltip cursor={{ fill: "var(--color-muted)", opacity: 0.5 }} content={<ChartTooltip unit={fmtDuration} />} />
-                              {top > 300 ? (
-                                <ReferenceLine x={600} stroke="var(--color-attaque-fg)" strokeDasharray="4 3" label={{ value: "10 min", position: "insideTopRight", fill: "var(--color-attaque-fg)", fontSize: 11 }} />
+                              {showObjective ? (
+                                <ReferenceLine x={objective} stroke="var(--color-attaque-fg)" strokeDasharray="4 3" label={{ value: fmtDuration(objective), position: "insideTopRight", fill: "var(--color-attaque-fg)", fontSize: 11 }} />
                               ) : null}
                               <Bar dataKey="duration_s" fill="var(--color-agent)" radius={[0, 4, 4, 0]} barSize={14} />
                             </BarChart>
                           </ResponsiveContainer>
                         </div>
                         <p className="text-xs text-muted-foreground">
-                          {top > 300 ? "Ligne rouge : limite de 10 minutes (ENF-02)." : `Toutes les investigations durent moins de ${fmtDuration(top)} : bien en deçà de l'objectif de 10 minutes.`}
+                          {showObjective ? `Ligne rouge : objectif de ${fmtDuration(objective)} (ENF-02).` : objective ? `Toutes les investigations durent moins de ${fmtDuration(top)} : bien en deçà de l'objectif de ${fmtDuration(objective)}.` : ""}
                         </p>
                       </>
                     );

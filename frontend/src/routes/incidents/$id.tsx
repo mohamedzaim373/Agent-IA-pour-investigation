@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { useCloseIncident, useIncident, usePipeline, useReinvestigate, useTicketNote, useTicketStatus } from "@/lib/queries";
+import { useCloseIncident, useIncident, usePipeline, useReference, useReinvestigate, useTicketNote, useTicketStatus } from "@/lib/queries";
 import { canAct, useSettings } from "@/lib/settings";
 import { fmtDateTime } from "@/lib/labels";
 import { cn } from "@/lib/utils";
@@ -347,14 +347,10 @@ function Storyline({ report }: { report: NonNullable<IncidentDetail["report"]> }
   );
 }
 
-const STATUS_OPTIONS: { v: TicketStatus; l: string }[] = [
-  { v: "new", l: "Nouveau" }, { v: "assigned", l: "En cours (attribué)" }, { v: "planned", l: "En cours (planifié)" },
-  { v: "waiting", l: "En attente" }, { v: "solved", l: "Résolu" }, { v: "closed", l: "Clos" },
-];
-
 function TicketPanel({ ticket, canEdit }: { ticket: Ticket | null; canEdit: boolean }) {
   const note = useTicketNote();
   const status = useTicketStatus();
+  const ref = useReference();
   const [text, setText] = useState("");
   if (!ticket) {
     return (
@@ -393,7 +389,7 @@ function TicketPanel({ ticket, canEdit }: { ticket: Ticket | null; canEdit: bool
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
-              {STATUS_OPTIONS.map((o) => <SelectItem key={o.v} value={o.v}>{o.l}</SelectItem>)}
+              {(ref.data?.ticket_statuses ?? []).map((o) => <SelectItem key={o.id} value={o.id}>{o.label}</SelectItem>)}
             </SelectContent>
           </Select>
         ) : null}

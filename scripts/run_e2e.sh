@@ -8,7 +8,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 PORT="${PORT:-8765}"
 WORK="$(mktemp -d)"
-export DATA_DIR="$WORK/data" RUNS_DIR="$WORK/runs" AUTH_MODE=token BACKEND=simulation LLM_PROVIDER="${LLM_PROVIDER:-offline}" WEBHOOK_TOKEN=e2e PIPELINE_QUIET_S=3 PIPELINE_MAX_HOLD_S=20
+export DATA_DIR="$WORK/data" RUNS_DIR="$WORK/runs" AUTH_MODE=token SIMULATION_SEED_QUEUE=true BACKEND=simulation LLM_PROVIDER="${LLM_PROVIDER:-offline}" WEBHOOK_TOKEN=e2e PIPELINE_QUIET_S=3 PIPELINE_MAX_HOLD_S=20
 [ -f app/static/index.html ] || (cd frontend && npm ci && npm run build)
 ANALYST_TOKEN="$(python -m scripts.create_token jdupont | tail -1)"
 AUDITOR_TOKEN="$(python -m scripts.create_token aaudit | tail -1)"

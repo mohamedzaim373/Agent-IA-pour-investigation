@@ -18,7 +18,7 @@ from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, FastAPI, Header, HTTPException, Query, Request, Response, status
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, HTMLResponse, PlainTextResponse
+from fastapi.responses import FileResponse, HTMLResponse, PlainTextResponse, StreamingResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 
@@ -30,12 +30,14 @@ from app.oidc import AuthError, JwksCache, KeycloakPasswordGrant, build_authenti
 from app.evaluation_service import EvaluationService
 from app.health import HealthChecker
 from app.kb_api import register_kb_routes
+from app.live import EventBus, audit_listener, sse_stream
 from app.pipeline import IncidentEngine
 from app.soc_api import register_soc_routes
 from app.ticketing import InternalProvider, TicketingError, TicketService, build_provider
 from app.run_manager import RunManager
 from app.views import Views, approval_view, raw_chain
 from config.settings import Settings, load_settings
+from gateway.audit import set_listener as set_audit_listener
 from evidence.db import approvals as approvals_t
 from evidence.db import audit_log
 from gateway.audit import AuditEntry
@@ -164,17 +166,29 @@ def create_app(settings: Settings | None = None, investigator: Investigator | No
     views = Views(investigator, manager, queue)
     evals = EvaluationService(investigator)
     evals.recover()
-    if settings.backend == "simulation" and not queue.list(limit=1):
-        queue.sync(investigator.siem(), analyst_id="system")  # file initiale : alertes du laboratoire simulé
+    # Temps réel : audit, chaîne automatique, investigations, évaluations et index poussés sur un seul bus.
+    bus = EventBus()
+    set_audit_listener(investigator.audit.db_url, audit_listener(bus))
+    pipeline.bus = bus
+    evals.bus = bus
+    manager.listener = lambda inv_id, ev: bus.publish(
+        ["investigation"] + (["approvals"] if ev.get("type") == "approval_pending" else []),
+        source="run", type=ev.get("type"), investigation_id=inv_id, run_seq=ev.get("seq"))
+    if settings.backend == "simulation" and settings.simulation_seed_queue and not queue.list(limit=1):
+        queue.sync(investigator.siem(), analyst_id="system")  # file pré-remplie (tests, démonstration manuelle)
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
-        if settings.kb_enabled and settings.kb_auto_index and investigator.kb is not None:
-            investigator.kb.ensure_index(background=True)  # index Qdrant construit en tâche de fond s'il manque
+        if settings.kb_enabled and investigator.kb is not None:
+            investigator.kb.on_change = lambda: bus.publish(["kb"], source="kb", type="kb_state",
+                                                            status=investigator.kb.state.get("status"))
+            if settings.kb_auto_index:
+                investigator.kb.ensure_index(background=True)  # index Qdrant construit en tâche de fond s'il manque
         pipeline.start()  # chaîne automatique : regroupement, investigation, ticket (et lecture de Wazuh en live)
         yield
         pipeline.stop()
         manager.shutdown()
+        set_audit_listener(investigator.audit.db_url, None)
 
     app = FastAPI(title="SOC Investigator — agent IA d'investigation d'incidents", version="2.0",
                   docs_url="/api/docs", openapi_url="/api/openapi.json", lifespan=lifespan,
@@ -182,9 +196,10 @@ def create_app(settings: Settings | None = None, investigator: Investigator | No
     origins = [o.strip() for o in os.environ.get("CORS_ORIGINS", "").split(",") if o.strip()]
     if origins:
         app.add_middleware(CORSMiddleware, allow_origins=origins, allow_methods=["GET", "POST"],
-                           allow_headers=["Authorization", "Content-Type"])
+                           allow_headers=["Authorization", "Content-Type", CSRF_HEADER], allow_credentials=True)
     app.state.manager, app.state.investigator, app.state.alerts, app.state.evaluations = manager, investigator, queue, evals
     app.state.pipeline, app.state.tickets, app.state.ticketing_error = pipeline, tickets, ticketing_error
+    app.state.bus = bus
     api = APIRouter(prefix="/api")
 
     # ------------------------------------------------------------ sécurité
@@ -241,10 +256,12 @@ def create_app(settings: Settings | None = None, investigator: Investigator | No
         return inv
 
     def visible_investigations(analyst: AnalystIdentity) -> set[str] | None:
-        """None : tout le journal ; sinon les investigations lancées par l'analyste."""
+        """None : tout le journal ; sinon les investigations lancées par l'analyste et celles de la chaîne
+        automatique (identité de permanence du SOC), qui sont le travail commun de l'équipe."""
         if analyst.can_read_audit:
             return None
-        return {r["id"] for r in investigator.store.list_investigations(100_000) if r["analyst_id"] == analyst.analyst_id}
+        shared = {analyst.analyst_id, settings.webhook_analyst}
+        return {r["id"] for r in investigator.store.list_investigations(100_000) if r["analyst_id"] in shared}
 
     # ------------------------------------------------------------- lancement
     def launch(analyst: AnalystIdentity, body: StartRequest, source: str = "direct") -> dict[str, Any]:
@@ -293,6 +310,18 @@ def create_app(settings: Settings | None = None, investigator: Investigator | No
                 "notes": notes}
 
     # ----------------------------------------------------------- général
+    @api.get("/stream")
+    def stream(request: Request, response: Response, after: int = Query(0, ge=0),
+               _: AnalystIdentity = Depends(current_analyst)) -> StreamingResponse:
+        """Flux temps réel (Server-Sent Events) : identifiants des objets modifiés, relus par l'interface."""
+        out = StreamingResponse(
+            sse_stream(bus, after, is_disconnected=request.is_disconnected), media_type="text/event-stream",
+            headers={"Cache-Control": "no-cache, no-transform", "X-Accel-Buffering": "no"})
+        for key, value in response.raw_headers:  # cookies renouvelés par le rafraîchissement de session
+            if key.lower() == b"set-cookie":
+                out.raw_headers.append((key, value))
+        return out
+
     @api.get("/health")
     def get_health() -> dict[str, Any]:
         return {"status": "ok", "backend": settings.backend, "llm": settings.effective_llm, "llm_configured": settings.llm_provider,
@@ -302,7 +331,45 @@ def create_app(settings: Settings | None = None, investigator: Investigator | No
                 "policy_version": investigator.policy.version, "attack_kb": investigator.rag.kb_version,
                 "knowledge_base": (investigator.kb.state.get("status") if investigator.kb is not None
                                    else ("unavailable" if getattr(investigator, "kb_error", None) else "disabled")),
-                "database": investigator.store.engine.dialect.name, "frontend": (STATIC_DIR / "index.html").exists()}
+                "database": investigator.store.engine.dialect.name, "frontend": (STATIC_DIR / "index.html").exists(),
+                "ticketing": tickets.provider_name, "llm_label": llm_label(),
+                "pipeline": {"enabled": settings.pipeline_enabled, "window_min": settings.pipeline_window_min,
+                             "min_level": settings.pipeline_min_level, "autonomy": settings.pipeline_autonomy,
+                             "sources": ["webhook"] + (["indexeur"] if settings.backend == "live" and settings.pipeline_poll_s > 0 else [])},
+                "knowledge_sources": kb_source_labels()}
+
+    def llm_label() -> str:
+        if settings.effective_llm == "offline":
+            return "règles (clé Groq absente)" if settings.llm_provider == "groq" else "modèle à règles"
+        return {"groq": f"Groq · {settings.groq_model}", "ollama": f"Ollama · {settings.ollama_model}"}.get(
+            settings.effective_llm, settings.effective_llm)
+
+    def kb_source_labels() -> list[str]:
+        """Collections réellement indexées (métadonnées de l'index Qdrant)."""
+        from rag.kb.schema import COLLECTION_LABELS
+        kb = investigator.kb if settings.kb_enabled else None
+        meta = (kb.state.get("index") or {}) if kb is not None else {}
+        indexed = [c for c, info in (meta.get("collections") or {}).items() if (info or {}).get("documents")]
+        return [COLLECTION_LABELS.get(c, c) for c in indexed] or ["MITRE ATT&CK"]
+
+    @api.get("/reference")
+    def reference(_: AnalystIdentity = Depends(current_analyst)) -> dict[str, Any]:
+        """Données de référence de l'interface, toutes lues dans le service (rien n'est figé côté navigateur)."""
+        from app.ticketing import STATUS_LABELS
+        from rag.kb.schema import COLLECTION_LABELS, COLLECTIONS
+
+        rag = investigator.rag
+        pol = investigator.policy
+        return {
+            "attack": {"version": rag.kb_version,
+                       "tactics": [{"id": t, "name": rag.tactic_names.get(t, t)} for t in rag.tactic_order]},
+            "autonomy_levels": [{"level": lvl, "name": pol.levels.get(lvl, {}).get("name", lvl),
+                                 "implemented": pol.level_implemented(lvl)} for lvl in LEVELS if lvl in pol.levels],
+            "ticket_statuses": [{"id": k, "label": v} for k, v in STATUS_LABELS.items()],
+            "kb_collections": [{"id": k, "label": COLLECTION_LABELS.get(k, k), "description": v} for k, v in COLLECTIONS.items()],
+            "objectives": {"max_duration_s": settings.objective_duration_s},
+            "ticketing": tickets.provider_name,
+        }
 
     @api.get("/auth/config")
     def auth_config() -> dict[str, Any]:
@@ -371,7 +438,9 @@ def create_app(settings: Settings | None = None, investigator: Investigator | No
             truth = s.get("ground_truth", {})
             out.append({"id": sid, "name": s.get("name"), "description": s.get("description"),
                         "kind": scenario_kind(s), "expected_verdict": truth.get("verdict"),
-                        "techniques": truth.get("techniques", []), "atomic_tests": s.get("atomic_tests", [])})
+                        "techniques": truth.get("techniques", []), "atomic_tests": s.get("atomic_tests", []),
+                        # alertes rejouables dans la chaîne automatique (événements portant une règle Wazuh)
+                        "replay_alerts": sum(1 for d in s.get("logs", []) if (d.get("_source", d)).get("rule"))})
         return out
 
     # ------------------------------------------------------------ alertes

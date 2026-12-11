@@ -60,6 +60,10 @@ def parse_stix(bundle: dict[str, Any], max_procedures: int = 6, max_analytics: i
     objects = bundle.get("objects", [])
     by_id = {o["id"]: o for o in objects}
     tactics = {o["x_mitre_shortname"]: o["name"] for o in objects if o.get("type") == "x-mitre-tactic" and _active(o)}
+    # Ordre des colonnes de la matrice Enterprise (tel que publié par MITRE)
+    tactic_order = [by_id[r]["x_mitre_shortname"] for m in objects
+                    if m.get("type") == "x-mitre-matrix" and _active(m) for r in m.get("tactic_refs", [])
+                    if r in by_id and by_id[r].get("x_mitre_shortname") in tactics]
 
     procedures: dict[str, list[dict[str, str]]] = defaultdict(list)
     detections: dict[str, list[dict[str, Any]]] = defaultdict(list)
@@ -119,6 +123,7 @@ def parse_stix(bundle: dict[str, Any], max_procedures: int = 6, max_analytics: i
         "generated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "license": "© The MITRE Corporation — ATT&CK terms of use",
         "tactics": tactics,
+        "tactic_order": tactic_order or sorted(tactics),
         "techniques": techniques,
     }
 

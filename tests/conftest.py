@@ -24,7 +24,7 @@ def rag():
 @pytest.fixture()
 def settings(tmp_path):
     return load_settings(backend="simulation", llm_provider="offline", data_dir=tmp_path / "data",
-                         runs_dir=tmp_path / "runs", db_url="", webhook_token="secret-webhook", auth_mode="token",
+                         runs_dir=tmp_path / "runs", db_url="", webhook_token="secret-webhook", auth_mode="token", simulation_seed_queue=True,
                          pipeline_quiet_s=1, pipeline_max_hold_s=5, **KB_TEST)
 
 

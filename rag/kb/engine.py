@@ -108,9 +108,25 @@ class KnowledgeBase:
     def lsa_path(self) -> Path | None:
         return (Path(self.config.qdrant_path) / "lsa_encoder.pkl") if self.index.storage_dir else None
 
+    on_change = None  # rappel du service (temps réel) : appelé quand l'état de l'index change
+
+    def _changed(self, force: bool = True) -> None:
+        cb = self.on_change
+        if cb is None:
+            return
+        now = time.monotonic()
+        if not force and now - getattr(self, "_last_change", 0.0) < 1.0:  # progression : au plus 1 par seconde
+            return
+        self._last_change = now
+        try:
+            cb()
+        except Exception:  # pragma: no cover
+            pass
+
     def _note(self, message: str) -> None:
         log.warning(message)
         self.state["messages"] = (self.state.get("messages", []) + [message])[-10:]
+        self._changed()
 
     def _refresh_state(self) -> None:
         meta = self.index.read_meta()
@@ -150,6 +166,7 @@ class KnowledgeBase:
         manifest = read_manifest(self.config.corpus_dir)
         names = [c for c in (collections or self.config.collections) if c in COLLECTIONS]
         self.state.update(status="indexing", progress={}, error=None)
+        self._changed()
         try:
             docs = {c: list(iter_corpus(self.config.corpus_dir, [c])) for c in names}
             dense = None if self.config.embedding_model.lower() in {"lsa", "tfidf"} else \
@@ -160,15 +177,18 @@ class KnowledgeBase:
 
             def on_progress(name: str, done: int, total: int) -> None:
                 self.state["progress"][name] = {"done": done, "total": total}
+                self._changed(force=done >= total)
                 if progress:
                     progress(name, done, total)
 
             meta = self.index.build(docs, dense, fingerprint=manifest.get("fingerprint", ""), progress=on_progress,
                                     lsa_path=self.lsa_path, incremental=incremental)
             self.state.update(status="ready", index=meta)
+            self._changed()
             return meta
         except Exception as exc:
             self.state.update(status="error", error=f"{type(exc).__name__}: {exc}")
+            self._changed()
             raise
 
     def ensure_index(self, background: bool = True) -> threading.Thread | None:

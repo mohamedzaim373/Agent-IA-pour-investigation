@@ -197,10 +197,10 @@ function IncidentCard({ inc, delay }: { inc: Incident; delay: number }) {
         </div>
         {inc.risk_score != null ? <RiskRing score={inc.risk_score} size={56} /> : <Scanning status={inc.status} />}
       </div>
-      <div className="mt-3 flex items-center justify-between border-t border-border/50 pt-2.5 text-xs">
+      <div className="mt-3 flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 border-t border-border/50 pt-2.5 text-xs">
         <TicketPill ticket={inc.ticket} compact />
-        <span className="font-mono text-muted-foreground" title={fmtDateTime(inc.updated_at)}>
-          {inc.id} · {fmtAge(inc.updated_at)}
+        <span className="ml-auto whitespace-nowrap font-mono text-[11px] text-muted-foreground" title={`${inc.id} · ${fmtDateTime(inc.updated_at)}`}>
+          {inc.id.replace(/^INC-\d{8}-/, "")} · {fmtAge(inc.updated_at)}
         </span>
       </div>
     </Link>
@@ -225,7 +225,11 @@ function SourceControl({ backend, poll }: { backend: string; poll: { enabled: bo
   const scenarios = useLabScenarios();
   const replay = useReplay();
   const pollNow = usePollWazuh();
-  const [sid, setSid] = useState("S6");
+  // Scénario proposé : celui qui envoie le plus d'alertes dans la chaîne (attaque en plusieurs étapes).
+  const replayable = (scenarios.data ?? []).filter((s) => s.replay_alerts > 0);
+  const best = replayable.reduce<typeof replayable[number] | undefined>((a, b) => (!a || b.replay_alerts > a.replay_alerts ? b : a), undefined);
+  const [chosen, setSid] = useState<string | null>(null);
+  const sid = chosen ?? best?.id ?? "";
   if (backend === "live") {
     return (
       <div className="flex flex-col items-end gap-2">
@@ -243,19 +247,19 @@ function SourceControl({ backend, poll }: { backend: string; poll: { enabled: bo
     <div className="flex flex-col items-end gap-2">
       <div className="text-xs text-muted-foreground">Laboratoire simulé : rejouer une attaque dans la chaîne</div>
       <div className="flex items-center gap-2">
-        <Select value={sid} onValueChange={setSid}>
+        <Select value={sid || undefined} onValueChange={setSid}>
           <SelectTrigger className="h-9 w-64 bg-background/60">
             <SelectValue placeholder="Scénario" />
           </SelectTrigger>
           <SelectContent>
-            {(scenarios.data ?? []).map((s) => (
+            {replayable.map((s) => (
               <SelectItem key={s.id} value={s.id}>
-                {s.id} · {s.name}
+                {s.id} · {s.name} ({s.replay_alerts} alertes)
               </SelectItem>
             ))}
           </SelectContent>
         </Select>
-        <Button size="sm" onClick={() => replay.mutate({ scenario: sid })} disabled={replay.isPending}>
+        <Button size="sm" onClick={() => sid && replay.mutate({ scenario: sid })} disabled={replay.isPending || !sid}>
           <Play /> Rejouer
         </Button>
       </div>

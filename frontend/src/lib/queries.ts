@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tansta
 import { toast } from "sonner";
 import type { AlertFilters, Approval, AuditFilters, AutonomyLevel, LaunchRequest, TicketStatus } from "@/types/api";
 import { api, errorMessage } from "./api";
+import { liveFallback } from "./live";
 import { useSettings } from "./settings";
 
 /** Clés de cache, préfixées par l'adresse de l'API et l'analyste connecté. */
@@ -31,6 +32,7 @@ export const qk = {
   incident: (s: string, id: string) => [s, "incident", id] as const,
   pipeline: (s: string) => [s, "pipeline"] as const,
   tickets: (s: string, status?: string) => [s, "tickets", status ?? "tous"] as const,
+  reference: (s: string) => [s, "reference"] as const,
 };
 
 export function useMode() {
@@ -48,11 +50,12 @@ export function refreshInvestigation(qc: QueryClient, mode: string, id: string) 
   void qc.invalidateQueries({ queryKey: qk.stats(mode) });
 }
 
-const LIVE = 5_000;
+/** Relecture de secours, seulement si le flux temps réel est coupé (lib/live.ts). */
+const LIVE = liveFallback();
 
 export const useAlerts = (f: AlertFilters = {}) => {
   const { mode, enabled } = useMode();
-  return useQuery({ queryKey: qk.alerts(mode, f), queryFn: () => api.alerts(f), enabled, refetchInterval: 15_000 });
+  return useQuery({ queryKey: qk.alerts(mode, f), queryFn: () => api.alerts(f), enabled, refetchInterval: LIVE });
 };
 export const useInvestigations = () => {
   const { mode, enabled } = useMode();
@@ -108,7 +111,7 @@ export const usePolicy = () => {
 };
 export const useConnectors = () => {
   const { mode, enabled } = useMode();
-  return useQuery({ queryKey: qk.connectors(mode), queryFn: () => api.connectors(), enabled, refetchInterval: 30_000 });
+  return useQuery({ queryKey: qk.connectors(mode), queryFn: () => api.connectors(), enabled, refetchInterval: 60_000 });
 };
 export const useStats = () => {
   const { mode, enabled } = useMode();
@@ -122,8 +125,13 @@ export const useEvaluations = () => {
   const { mode, enabled } = useMode();
   return useQuery({
     queryKey: qk.evaluations(mode), queryFn: () => api.evaluations(), enabled,
-    refetchInterval: (q) => (q.state.data?.running ? 1_500 : false),
+    refetchInterval: LIVE,
   });
+};
+/** Données de référence du service : tactiques ATT&CK, niveaux d'autonomie, statuts de ticket, collections, objectifs. */
+export const useReference = () => {
+  const { mode, enabled } = useMode();
+  return useQuery({ queryKey: qk.reference(mode), queryFn: () => api.reference(), enabled, staleTime: 5 * 60_000 });
 };
 export const useLabScenarios = () => {
   const { mode, enabled } = useMode();
@@ -260,7 +268,7 @@ export const useKbStats = () => {
   const { mode, enabled } = useMode();
   return useQuery({
     queryKey: qk.kbStats(mode), queryFn: () => api.kbStats(), enabled,
-    refetchInterval: (q) => (q.state.data?.status === "indexing" ? 3_000 : 30_000),
+    refetchInterval: LIVE,
   });
 };
 export const useKbSearch = (p: import("@/types/api").KbSearchParams | null) => {
@@ -321,19 +329,19 @@ export function useKbReindex() {
 // ------------------------------------------------ chaîne automatique : incidents, tickets, flux
 export const useIncidents = (status?: string) => {
   const { mode, enabled } = useMode();
-  return useQuery({ queryKey: qk.incidents(mode, status), queryFn: () => api.incidents(status), enabled, refetchInterval: 4_000 });
+  return useQuery({ queryKey: qk.incidents(mode, status), queryFn: () => api.incidents(status), enabled, refetchInterval: LIVE });
 };
 export const useIncident = (id: string) => {
   const { mode, enabled } = useMode();
-  return useQuery({ queryKey: qk.incident(mode, id), queryFn: () => api.incident(id), enabled, refetchInterval: 4_000 });
+  return useQuery({ queryKey: qk.incident(mode, id), queryFn: () => api.incident(id), enabled, refetchInterval: LIVE });
 };
 export const usePipeline = () => {
   const { mode, enabled } = useMode();
-  return useQuery({ queryKey: qk.pipeline(mode), queryFn: () => api.pipeline(), enabled, refetchInterval: 4_000 });
+  return useQuery({ queryKey: qk.pipeline(mode), queryFn: () => api.pipeline(), enabled, refetchInterval: LIVE });
 };
 export const useTickets = (status?: string) => {
   const { mode, enabled } = useMode();
-  return useQuery({ queryKey: qk.tickets(mode, status), queryFn: () => api.tickets(status), enabled, refetchInterval: 8_000 });
+  return useQuery({ queryKey: qk.tickets(mode, status), queryFn: () => api.tickets(status), enabled, refetchInterval: LIVE });
 };
 
 function useSocMutation<A, R>(fn: (a: A) => Promise<R>, ok: (r: R, a: A) => string) {

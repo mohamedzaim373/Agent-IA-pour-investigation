@@ -26,15 +26,45 @@ chargée (`config/policy.yaml`) et, pour une enquête en cours, le fil d'événe
 | Base de connaissances | `GET /api/kb/stats`, `GET /api/kb/search` (filtres, mode hybride / dense / BM25, reranking), `GET /api/kb/documents/{doc_id}`, `GET /api/kb/wazuh-rules/{id}`, `POST /api/kb/alert-context`, `GET /api/ti/cve/{cve}`, `POST /api/kb/reindex` (responsable SOC) — voir [rag.md](rag.md) |
 | Corrélation | `POST /api/correlations` (`alert_id`, fenêtre), `GET /api/correlations`, `GET /api/correlations/{id}`, `GET /api/hosts/{host}/vulnerabilities` |
 | Paramètres | `GET /api/health`, `GET /api/health/connectors?force=true` |
+| Toutes les pages | `GET /api/stream` (temps réel), `GET /api/reference` (données de référence) |
 | Intégration Wazuh | `POST /api/alerts/wazuh` (en-tête `X-Webhook-Token`) : alerte ajoutée à la file et envoyée dans la chaîne automatique (incident corrélé → investigation → ticket) |
 
 La documentation interactive de l'API est disponible sur `/api/docs`.
 
+## Temps réel
+
+L'interface garde **une seule connexion** ouverte vers le service : `GET /api/stream` (Server-Sent Events,
+`app/live.py`). Chaque changement d'état y est poussé dès qu'il se produit :
+
+| Source | Exemples | Écrans rafraîchis |
+|---|---|---|
+| Journal d'audit (chaque entrée) | alerte reçue, classée, synchronisation ; demande et décision d'approbation ; ticket, note, statut ; ouverture et clôture d'incident ; appels d'outils | Alertes, Approbations, Tickets, Incidents, Journal d'audit, Indicateurs |
+| Chaîne automatique | alerte rattachée, incident ouvert, investigation lancée ou terminée, ticket créé, rejeu | Centre d'opérations (fil « En direct »), Incidents, Tickets |
+| Agent (investigation en cours) | plan, étape, observation, validation demandée, fin | Page de l'investigation (tous les onglets) |
+| Campagne d'évaluation, index de la base de connaissances | progression, fin | Évaluation, Base de connaissances |
+
+Les événements ne portent que des identifiants et des types : l'interface relit les routes habituelles, qui
+appliquent les droits de l'analyste. Une rafale (appels d'outils d'un agent) est regroupée en une seule
+relecture (250 ms). **Aucune interrogation périodique** tant que le flux est connecté (seul le contrôle des
+connecteurs, qui sonde des services externes, est répété toutes les 60 s). L'en-tête affiche l'état du flux
+(« Temps réel », « Connexion… », « Temps réel coupé ») ; en cas de coupure, la reconnexion est automatique,
+les écrans reviennent provisoirement à une relecture toutes les 10 s, et tout est relu au retour du flux.
+Le service ferme chaque connexion au bout de 4 minutes : la reconnexion immédiate revalide la session
+(jeton Keycloak de 5 minutes) sans perte d'événement (reprise au dernier numéro reçu).
+
+## Données de référence
+
+Rien n'est figé dans l'interface : tactiques ATT&CK et ordre de la matrice (base ATT&CK chargée), niveaux
+d'autonomie (politique), statuts de ticket, collections de la base de connaissances et objectif de durée
+viennent de `GET /api/reference` ; la description de la chaîne (sources, fenêtre, modèle, ticketing) vient de
+`GET /api/health`. En laboratoire simulé, la file d'alertes démarre vide et se remplit en temps réel (rejeu,
+synchronisation) ; `SIMULATION_SEED_QUEUE=true` la pré-remplit avec les alertes du laboratoire (tests).
+
 ## Comportements notables
 
-- **Suivi en direct** : la page d'une investigation active interroge les événements de l'agent toutes
-  les 2 s ; chaque lot rafraîchit le plan, les appels d'outils, les hypothèses, les validations et les
-  jauges de budget (consommation réelle, maxima lus dans la politique).
+- **Suivi en direct** : sur la page d'une investigation active, chaque événement de l'agent signalé par le
+  flux temps réel rafraîchit le plan, les appels d'outils, les hypothèses, les validations et les jauges de
+  budget (consommation réelle, maxima lus dans la politique).
 - **Chronologie et ATT&CK provisoires** : pendant l'enquête, la chronologie montre les événements bruts
   collectés et l'onglet ATT&CK les candidats du RAG (confiance réduite) ; à la fin, ils sont remplacés
   par la chronologie argumentée et les rattachements validés du rapport.

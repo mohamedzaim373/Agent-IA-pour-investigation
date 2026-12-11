@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Link } from "@tanstack/react-router";
 import { BellRing, Bot, Flame, Link2, Radio, Ticket as TicketIcon, Layers, CircleAlert, Play, CheckCircle2 } from "lucide-react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api";
 import { useMode } from "@/lib/queries";
 import { fmtAge } from "@/lib/labels";
+import { onLive, onLiveReconnect } from "@/lib/live";
 import { cn } from "@/lib/utils";
 import type { IncidentStatus, PipelineEvent, TicketRef } from "@/types/api";
 import { Pill, type Tone } from "@/components/app/badges";
@@ -94,7 +94,7 @@ export function RiskRing({ score, size = 72, label = "risque" }: { score: number
       </svg>
       <div className="absolute text-center leading-none">
         <div className="font-display tabular text-lg font-semibold">{score ?? "—"}</div>
-        <div className="mt-0.5 text-[9px] uppercase tracking-wider text-muted-foreground">{label}</div>
+        {size >= 64 ? <div className="mt-0.5 text-[9px] uppercase tracking-wider text-muted-foreground">{label}</div> : null}
       </div>
     </div>
   );
@@ -224,34 +224,40 @@ function IncLink({ id }: { id?: string }) {
   );
 }
 
-/** Flux des événements de la chaîne (interrogé toutes les 2 s, seuls les nouveaux événements sont transférés). */
+/** Fil des événements de la chaîne : historique lu une fois, puis événements poussés par le flux temps réel. */
 export function usePipelineFeed(max = 80) {
   const { mode, enabled } = useMode();
   const [events, setEvents] = useState<PipelineEvent[]>([]);
   const after = useRef(0);
-  const qc = useQueryClient();
-  const q = useQuery({
-    queryKey: [mode, "pipeline-events"],
-    enabled,
-    refetchInterval: 2_000,
-    queryFn: async () => {
-      const fresh = await api.pipelineEvents(after.current);
-      if (fresh.length) {
-        after.current = fresh[fresh.length - 1]!.seq;
-        setEvents((prev) => [...fresh.slice().reverse(), ...prev].slice(0, max));
-        // Un nouvel événement de la chaîne : rafraîchir aussitôt compteurs, incidents et tickets.
-        for (const key of ["pipeline", "incidents", "incident", "tickets"]) {
-          void qc.invalidateQueries({ predicate: (qq) => qq.queryKey.includes(key) });
-        }
-      }
-      return after.current;
-    },
-  });
+  const [error, setError] = useState<unknown>(null);
   useEffect(() => {
+    if (!enabled) return;
+    let cancelled = false;
     after.current = 0;
     setEvents([]);
-  }, [mode]);
-  return { events, error: q.error };
+    const add = (fresh: PipelineEvent[]) => {
+      const news = fresh.filter((e) => e.seq > after.current);
+      if (!news.length) return;
+      after.current = news[news.length - 1]!.seq;
+      setEvents((prev) => [...news.slice().reverse(), ...prev].slice(0, max));
+    };
+    const catchUp = () =>
+      api.pipelineEvents(after.current).then((evs) => !cancelled && (setError(null), add(evs))).catch((e) => !cancelled && setError(e));
+    void catchUp();
+    const offLive = onLive((c) => {
+      if (c.source === "pipeline" && c.event) {
+        if (c.event.seq < after.current) { after.current = 0; setEvents([]); void catchUp(); return; } // service redémarré
+        add([c.event]);
+      }
+    });
+    const offRe = onLiveReconnect(() => void catchUp());
+    return () => {
+      cancelled = true;
+      offLive();
+      offRe();
+    };
+  }, [mode, enabled, max]);
+  return { events, error };
 }
 
 export function EventFeed({ events, className }: { events: PipelineEvent[]; className?: string }) {

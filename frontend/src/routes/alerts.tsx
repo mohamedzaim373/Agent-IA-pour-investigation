@@ -14,7 +14,7 @@ import { Textarea } from "@/components/ui/textarea";
 import type { Alert, AlertStatus, AutonomyLevel, LaunchRequest } from "@/types/api";
 import { useAlerts, useCreateAlert, useDismissAlert, useHealth, useLabScenarios, useLaunch, usePolicy, useSyncAlerts } from "@/lib/queries";
 import { fmtDateTime, fmtDuration, shortId } from "@/lib/labels";
-import { LEVELS, levelRank, maxLevelFor } from "@/lib/policy";
+import { levelRank, maxLevelFor } from "@/lib/policy";
 import { canAct, useSettings } from "@/lib/settings";
 import { LevelBadge, Pill, type Tone } from "@/components/app/badges";
 import { EmptyState, ErrorState, Field, JsonBlock, LoadingRows, PageHeader } from "@/components/app/common";
@@ -49,6 +49,7 @@ function AlertsPage() {
     level_min: Number(levelMin), ...(host !== "tous" ? { host } : {}), ...(q.trim() ? { q: q.trim() } : {}), ...(status !== "toutes" ? { status } : {}),
   });
   const all = useAlerts();
+  const health = useHealth();
   const hosts = useMemo(() => [...new Set((all.data ?? []).map((a) => a.host))].sort(), [all.data]);
   const selected = useMemo(() => (all.data ?? []).find((a) => a.id === focus) ?? null, [all.data, focus]);
   const [launch, setLaunch] = useState<Alert | null>(null);
@@ -99,7 +100,14 @@ function AlertsPage() {
           <LoadingRows className="p-4" rows={8} />
         ) : alerts.data.length === 0 ? (
           <div className="p-4">
-            <EmptyState title="Aucune alerte ne correspond aux filtres">Synchronisez la file avec Wazuh ou ajoutez une alerte.</EmptyState>
+            {(all.data?.length ?? 0) === 0 ? (
+              <EmptyState title="Aucune alerte reçue pour l'instant">
+                Les alertes Wazuh arrivent ici en temps réel (intégration webhook{health.data?.backend === "live" ? " et lecture de l'indexeur" : ""}).
+                {health.data?.backend === "simulation" ? " En laboratoire simulé, rejouez une attaque depuis le centre d'opérations ou synchronisez la file." : " Vous pouvez aussi synchroniser la file ou ajouter une alerte."}
+              </EmptyState>
+            ) : (
+              <EmptyState title="Aucune alerte ne correspond aux filtres">Modifiez les filtres pour afficher d'autres alertes.</EmptyState>
+            )}
           </div>
         ) : (
           <div className="max-h-[calc(100vh-260px)] overflow-auto">
@@ -283,8 +291,8 @@ function LevelPicker({ value, onChange }: { value: AutonomyLevel | null; onChang
     <div className="space-y-2">
       <Label>Niveau d'autonomie</Label>
       <RadioGroup value={current} onValueChange={(v: string) => onChange(v as AutonomyLevel)} className="gap-2">
-        {LEVELS.map((l) => {
-          const info = policy.data?.levels.find((x) => x.level === l);
+        {(policy.data?.levels ?? []).map((info) => {
+          const l = info.level;
           const disabled = !info?.implemented || levelRank(l) > levelRank(max);
           return (
             <label
@@ -373,16 +381,27 @@ function parseObject(text: string): { value: Record<string, unknown> | null; err
   }
 }
 
-const SAMPLE = JSON.stringify(
-  {
-    timestamp: "2026-10-12T09:14:03.200+0000",
-    rule: { id: "100200", level: 12, description: "PowerShell lancé avec une commande encodée (-EncodedCommand)", mitre: { id: ["T1059.001"] } },
-    agent: { id: "001", name: "WIN10-01", ip: "192.168.56.20" },
-    data: { win: { system: { providerName: "Microsoft-Windows-Sysmon", eventID: "1" }, eventdata: { image: "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe", commandLine: "powershell.exe -nop -w hidden -enc SQBFAFgA…", parentImage: "C:\\Windows\\explorer.exe", user: "LAB\\jdoe" } } },
-  },
-  null,
-  2,
-);
+/** Champ JSON d'une alerte Wazuh ; l'exemple est la dernière alerte réellement reçue par la file. */
+function AlertJsonField({ text, setText, rows, label, error }: { text: string; setText: (t: string) => void; rows: number; label: string; error: string | null }) {
+  const latest = useAlerts();
+  const sample = latest.data?.find((a) => a.source !== "manual" && a.raw && Object.keys(a.raw).length);
+  return (
+    <div className="space-y-1.5">
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-xs text-muted-foreground">Collez une alerte telle qu'écrite par Wazuh dans alerts.json.</span>
+        <Button type="button" size="sm" variant="ghost" className="h-7 text-xs" disabled={!sample} onClick={() => sample && setText(JSON.stringify(sample.raw, null, 2))}
+          title={sample ? `Alerte ${sample.id} (${sample.host})` : "Aucune alerte dans la file"}>
+          Partir de la dernière alerte reçue
+        </Button>
+      </div>
+      <Textarea value={text} onChange={(e) => setText(e.target.value)} rows={rows} spellCheck={false} className="font-mono text-xs" aria-invalid={!!error} aria-label={label}
+        placeholder={'{ "timestamp": "…", "rule": { "id": "…", "level": … }, "agent": { "name": "…" }, … }'} />
+      <p className={cn("text-xs", error ? "text-attaque-fg" : text.trim() ? "text-controle-fg" : "text-muted-foreground")}>
+        {error ?? (text.trim() ? "Syntaxe JSON valide. Champs requis : rule, timestamp, agent.name." : "Champs requis : rule, timestamp, agent.name.")}
+      </p>
+    </div>
+  );
+}
 
 type ManualFields = { title: string; host: string; user: string; timestamp: string; level: string; description: string };
 const EMPTY_MANUAL: ManualFields = { title: "", host: "", user: "", timestamp: "", level: "8", description: "" };
@@ -429,7 +448,7 @@ function ManualForm({ m, setM }: { m: ManualFields; setM: (f: (x: ManualFields) 
 /** Ajoute une alerte à la file (POST /api/alerts) : alerte Wazuh collée ou saisie manuelle. */
 function AddAlertDialog({ open, onOpenChange, onCreated }: { open: boolean; onOpenChange: (o: boolean) => void; onCreated: (a: Alert) => void }) {
   const [source, setSource] = useState<"json" | "manuel">("json");
-  const [text, setText] = useState(SAMPLE);
+  const [text, setText] = useState("");
   const [m, setM] = useState<ManualFields>(EMPTY_MANUAL);
   const create = useCreateAlert();
   const parsed = parseObject(text);
@@ -447,8 +466,7 @@ function AddAlertDialog({ open, onOpenChange, onCreated }: { open: boolean; onOp
             <TabsTrigger value="manuel">Saisie manuelle</TabsTrigger>
           </TabsList>
           <TabsContent value="json" className="mt-3 space-y-1.5">
-            <Textarea value={text} onChange={(e) => setText(e.target.value)} rows={14} spellCheck={false} className="font-mono text-xs" aria-invalid={!!parsed.error} aria-label="Alerte JSON" />
-            <p className={cn("text-xs", parsed.error ? "text-attaque-fg" : "text-controle-fg")}>{parsed.error ?? "Syntaxe JSON valide. Champs requis : rule, timestamp, agent.name."}</p>
+            <AlertJsonField text={text} setText={setText} rows={14} label="Alerte JSON" error={text.trim() ? parsed.error : null} />
           </TabsContent>
           <TabsContent value="manuel" className="mt-3">
             <ManualForm m={m} setM={setM} />
@@ -488,7 +506,7 @@ function NewInvestigationDialog({ open, onOpenChange }: { open: boolean; onOpenC
   const [source, setSource] = useState<"scenario" | "json" | "manuel">("json");
   const [level, setLevel] = useState<AutonomyLevel | null>(null);
   const [scenario, setScenario] = useState("");
-  const [text, setText] = useState(SAMPLE);
+  const [text, setText] = useState("");
   const [m, setM] = useState<ManualFields>(EMPTY_MANUAL);
   const launch = useLaunchAndOpen(() => onOpenChange(false));
   const parsed = parseObject(text);
@@ -543,8 +561,7 @@ function NewInvestigationDialog({ open, onOpenChange }: { open: boolean; onOpenC
             </TabsContent>
           ) : null}
           <TabsContent value="json" className="mt-3 space-y-1.5">
-            <Textarea value={text} onChange={(e) => setText(e.target.value)} rows={12} spellCheck={false} className="font-mono text-xs" aria-invalid={!!parsed.error} aria-label="Alerte Wazuh JSON" />
-            <p className={cn("text-xs", parsed.error ? "text-attaque-fg" : "text-controle-fg")}>{parsed.error ?? "Syntaxe JSON valide. Champs requis : rule, timestamp, agent.name."}</p>
+            <AlertJsonField text={text} setText={setText} rows={12} label="Alerte Wazuh JSON" error={text.trim() ? parsed.error : null} />
           </TabsContent>
           <TabsContent value="manuel" className="mt-3">
             <ManualForm m={m} setM={setM} />
