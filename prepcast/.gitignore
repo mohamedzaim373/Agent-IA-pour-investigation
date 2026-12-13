@@ -1,0 +1,7 @@
+.env
+backend/.venv/
+backend/models_store/
+backend/*.db
+backend/.pytest_prepcast.db
+frontend/node_modules/
+frontend/dist/
