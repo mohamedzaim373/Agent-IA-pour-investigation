@@ -1,6 +1,6 @@
-from datetime import date
+from datetime import date, time
 
-from sqlalchemy import Boolean, Date, Float, ForeignKey, Integer, UniqueConstraint
+from sqlalchemy import Boolean, Date, Float, ForeignKey, Integer, Time, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base
@@ -24,3 +24,5 @@ class ServiceDay(Base):
     season: Mapped[int] = mapped_column(Integer, default=1)  # 0 low, 1 mid, 2 high
     ramadan: Mapped[bool] = mapped_column(Boolean, default=False)
     group_share: Mapped[float] = mapped_column(Float, default=0.0)  # 0..1
+    # Demo clock: when set, it replaces the real time of day for this service day.
+    clock: Mapped[time | None] = mapped_column(Time, nullable=True)

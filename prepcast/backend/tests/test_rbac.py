@@ -8,7 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import get_settings
 from app.core.security import create_token
 from app.models import AuditLog, Role, Service, User
-from scripts.seed_demo import demo_email
+from scripts.seed_demo import MULTI_SITE_EMAIL, demo_email
 from tests.conftest import login
 
 ATLAS, ZITOUN = "atlas", "zitoun"
@@ -102,8 +102,9 @@ async def test_settings_expose_critical_ratio_and_are_audited(
 async def test_users_list_is_scoped_to_own_establishment(client: AsyncClient) -> None:
     headers = await login(client, demo_email(Role.direction, ATLAS))
     users = (await client.get("/api/establishments/me/users", headers=headers)).json()
-    assert len(users) == 3
-    assert all(u["email"].endswith(f"@{ATLAS}.prepcast.ma") for u in users)
+    # the 3 role accounts of the hotel, plus the group account whose home site is the hotel
+    assert len(users) == 4
+    assert all(u["email"].endswith((f"@{ATLAS}.prepcast.ma", "@groupe.prepcast.ma")) for u in users)
 
 
 async def test_services_are_isolated_between_establishments(
@@ -155,3 +156,58 @@ async def test_kitchen_and_front_read_own_menu(client: AsyncClient) -> None:
         ).json()
         crepes = next(d for d in dishes if d["name"] == "Crêpes")
         assert crepes["ratio_per_client"] == 0.8 and crepes["start_stock"] == 6
+
+
+@pytest.mark.parametrize(("role", "expected"), [(Role.accueil, 403), (Role.cuisine, 403)])
+async def test_only_direction_reads_the_report(
+    client: AsyncClient, role: Role, expected: int
+) -> None:
+    headers = await login(client, demo_email(role, ATLAS))
+    assert (await client.get("/api/reports/summary", headers=headers)).status_code == expected
+    assert (await client.get("/api/reports/export.csv", headers=headers)).status_code == expected
+
+
+async def test_front_desk_cannot_read_the_forecast(
+    client: AsyncClient, demo_ids: dict[str, int]
+) -> None:
+    headers = await login(client, demo_email(Role.accueil, ATLAS))
+    day = demo_ids["demo_service_day_id"]
+    assert (await client.get(f"/api/forecast/{day}", headers=headers)).status_code == 403
+    assert (await client.get(f"/api/service-days/{day}", headers=headers)).status_code == 200
+
+
+async def test_other_establishment_cannot_touch_the_demo_day(
+    client: AsyncClient, demo_ids: dict[str, int]
+) -> None:
+    headers = await login(client, demo_email(Role.direction, ZITOUN))
+    day = demo_ids["demo_service_day_id"]
+    assert (await client.get(f"/api/forecast/{day}", headers=headers)).status_code == 404
+    assert (
+        await client.get(f"/api/service-days/{day}/signals", headers=headers)
+    ).status_code == 404
+    response = await client.post(
+        f"/api/service-days/{day}/signals", headers=headers, json={"type": "departure", "amount": 1}
+    )
+    assert response.status_code == 404
+
+
+async def test_multi_site_direction_switches_establishment(
+    client: AsyncClient, demo_ids: dict[str, int]
+) -> None:
+    group = await login(client, MULTI_SITE_EMAIL)
+    sites = (await client.get("/api/establishments/mine", headers=group)).json()
+    assert [s["name"] for s in sites] == [
+        "Riad Hôtel Atlas",
+        "Restaurant Dar Zitoun",
+        "Café Majorelle",
+    ]
+    zitoun = {**group, "X-Establishment-Id": str(demo_ids["zitoun_id"])}
+    services = (await client.get("/api/services", headers=zitoun)).json()
+    assert [s["name"] for s in services] == ["Déjeuner", "Dîner"]
+
+    single = await login(client, demo_email(Role.direction, ATLAS))
+    refused = {**single, "X-Establishment-Id": str(demo_ids["zitoun_id"])}
+    assert (await client.get("/api/services", headers=refused)).status_code == 404
+    kitchen = await login(client, demo_email(Role.cuisine, ATLAS))
+    mine = (await client.get("/api/establishments/mine", headers=kitchen)).json()
+    assert len(mine) == 1

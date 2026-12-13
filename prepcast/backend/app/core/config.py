@@ -37,6 +37,8 @@ class Settings(BaseSettings):
     model_dir: str = "./models_store"
     retention_days: int = 90
     scheduler_enabled: bool = True
+    background_jobs: bool = True  # retrain after a cost change, demo replays
+    demo_mode: bool = False  # demo clock, demo service days, « Rejouer le service »
 
     @field_validator("cors_origins", mode="before")
     @classmethod

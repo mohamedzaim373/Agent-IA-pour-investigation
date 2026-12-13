@@ -1,9 +1,14 @@
 """Test fixtures. Uses SQLite by default; set TEST_DATABASE_URL to run against PostgreSQL."""
 
 import os
+import tempfile
 
 os.environ.setdefault("ENVIRONMENT", "test")
-os.environ.setdefault("SCHEDULER_ENABLED", "false")
+os.environ["SCHEDULER_ENABLED"] = "false"
+os.environ["BACKGROUND_JOBS"] = "false"
+os.environ["DEMO_MODE"] = "true"
+os.environ["MODEL_DIR"] = tempfile.mkdtemp(prefix="prepcast-models-")
+os.environ.setdefault("OMP_NUM_THREADS", "1")
 os.environ["DATABASE_URL"] = os.environ.get(
     "TEST_DATABASE_URL", "sqlite+aiosqlite:///./.pytest_prepcast.db"
 )
@@ -56,3 +61,7 @@ async def login(client: AsyncClient, email: str, password: str | None = None) ->
     )
     assert response.status_code == 200, response.text
     return {"Authorization": f"Bearer {response.json()['access_token']}"}
+
+
+def dish(forecast: dict, name: str) -> dict:
+    return next(d for d in forecast["dishes"] if d["name"] == name)
