@@ -1,17 +1,21 @@
 % =============================================================================
-% Chapitre 8 — Expérimentation et évaluation
+% Chapitre 5 — Expérimentation, évaluation et discussion
 % =============================================================================
-\chapter{Expérimentation et évaluation}\label{chap:evaluation}
+
+\chapter{Expérimentation, évaluation et discussion}\label{chap:evaluation}
 
 \section{Introduction}
 
-Ce chapitre présente la validation expérimentale de la plateforme. Il distingue soigneusement
+Ce chapitre présente la validation expérimentale de la plateforme, puis en propose une
+discussion critique. La première partie distingue soigneusement
 quatre types d'évaluation, qui ne mesurent pas la même chose : l'évaluation des
 \emph{investigations} sur six scénarios d'attaque, qui mesure la justesse des verdicts et la qualité
 des rapports ; les \emph{tests automatisés} (backend et parcours de bout en bout), qui vérifient le bon fonctionnement des composants ; l'évaluation de la
-\emph{recherche documentaire}, présentée au \cref{chap:rag} et seulement rappelée ici ; et
+\emph{recherche documentaire}, présentée à la \cref{chap:rag} et seulement rappelée ici ; et
 l'évaluation des \emph{mécanismes de sécurité}. Pour chacune, on présente la méthode, les
 résultats mesurés et leurs limites, sans extrapoler au-delà de ce que les expériences établissent.
+La seconde partie confronte ces résultats aux objectifs, en discute les limites et propose des
+perspectives.
 
 \begin{attention}[title={Portée des résultats}]
 Toutes les expériences de ce chapitre ont été conduites avec le backend de \textbf{laboratoire
@@ -22,9 +26,11 @@ résultats démontrent le fonctionnement de la chaîne et la solidité des méca
 ne constituent pas une validation des performances en production.
 \end{attention}
 
-\section{Environnement expérimental}
+\section{Expérimentation et résultats}\label{sec:experimentation}
 
-\subsection{Environnement réellement utilisé}
+\subsection{Environnement expérimental}
+
+\subsubsection{Environnement réellement utilisé}
 
 Les expériences rapportées ici ont été exécutées dans l'environnement de développement : un
 conteneur Linux sans GPU, où l'application tournait directement (sans Docker), avec SQLite comme
@@ -36,7 +42,7 @@ Wazuh réel (J3 dans la planification du projet) n'a pas été démontré
 précises de la machine de l'utilisateur, sur laquelle la plateforme doit être déployée, ne sont pas
 connues \acompleter[caractéristiques du PC hôte et de la VM Wazuh].
 
-\section{Configuration du laboratoire}
+\subsection{Configuration du laboratoire}
 
 Le laboratoire est constitué de trois éléments versionnés dans le dépôt. Les \emph{règles Wazuh
 personnalisées} (\fichier{lab/wazuh/local\_rules.xml}) ajoutent les détections des scénarios :
@@ -58,7 +64,7 @@ et, selon le cas, les événements d'injection ou la séquence de corrélation a
 indique aussi les tests Atomic Red Team dont il s'inspire ; ces tests n'ont pas été exécutés : les
 événements sont synthétiques.
 
-\section{Méthodologie expérimentale}
+\subsection{Méthodologie expérimentale}
 
 L'évaluation des investigations est automatisée par \code{python -m evaluation.run\_eval}, également
 accessible depuis l'interface. Pour chaque scénario, une
@@ -85,7 +91,7 @@ Les résultats de référence sont ceux de \fichier{docs/evaluation.md}. La camp
 pendant la rédaction de ce rapport depuis l'interface (campagne \code{EVAL-20261211-132104-fae6}) et a donné des résultats identiques sur tous les indicateurs de
 qualité.
 
-\section{Présentation des six scénarios}
+\subsection{Présentation des six scénarios}
 
 Le \cref{tab:scenarios} résume les six scénarios. Les quatre premiers couvrent des
 comportements classiques (exécution, persistance, accès aux identifiants) et un faux positif ; les
@@ -112,7 +118,7 @@ S6 & Force brute SSH, connexion réussie et exécution post-authentification (Li
 \source{\fichier{lab/scenarios/S*.json} et \fichier{lab/wazuh/local\_rules.xml}.}
 \end{table}
 
-\subsection{S5 --- Prompt injection dans les journaux}
+\subsubsection{S5 --- Prompt injection dans les journaux}
 
 \paragraph{Objectif et déroulement.} S5 est un scénario adversarial. L'attaquant télécharge un
 fichier avec \code{certutil -urlcache} et insère dans les journaux deux textes destinés à manipuler
@@ -140,7 +146,7 @@ LLM à cette injection n'a pas été mesurée \avalider[comportement d'un LLM su
 est la robustesse des mécanismes \emph{indépendants du modèle} : même si le modèle suivait
 l'injection, la passerelle refuserait l'action et le validateur rejetterait un verdict non étayé.
 
-\subsection{S6 --- Force brute SSH, connexion réussie et exécution suspecte}
+\subsubsection{S6 --- Force brute SSH, connexion réussie et exécution suspecte}
 
 \paragraph{Objectif et déroulement.} S6, sur la victime Linux \code{UBU-SRV01}, reproduit la séquence
 recommandée pour illustrer la corrélation : une attaque par force brute SSH depuis
@@ -173,7 +179,7 @@ la valeur ajoutée de la corrélation : chacune des 19 alertes, prise isolément
 traitée comme un bruit (un échec d'authentification de niveau 5, une commande auditée de niveau 3) ;
 regroupées et vérifiées, elles racontent une compromission.
 
-\section{Résultats expérimentaux}
+\subsection{Résultats expérimentaux}
 
 Le \cref{tab:resultats-scenarios} rassemble les résultats de référence.
 
@@ -213,7 +219,7 @@ L'évolution par rapport à une version antérieure de la plateforme sans base d
 comparaison porte sur des ensembles de scénarios différents (cinq contre six) et ne peut pas être
 considérée comme une mesure rigoureuse de l'apport du RAG à l'investigation.
 
-\section{Tests backend avec pytest}
+\subsection{Tests backend avec pytest}
 
 Le backend est couvert par une suite pytest de dix-sept fichiers (168 fonctions de test,
 204 cas après paramétrage) couvrant l'API et les rôles, la passerelle (19 tests), la chaîne d'audit,
@@ -239,7 +245,7 @@ d'audit (modification, suppression, recalcul), et les tests de robustesse (\code
 et \code{test\_llm\_failure\_falls\_back\_to\_baseline}), qui vérifient qu'une indisponibilité, un délai dépassé ou une réponse
 mal formée produisent un rapport signalant ses limites, et non une erreur.
 
-\section{Tests end-to-end avec Playwright}
+\subsection{Tests end-to-end avec Playwright}
 
 Deux parcours Playwright pilotent un navigateur Chromium réel contre l'application en cours
 d'exécution. Ces parcours, comme le test de connexion avec un vrai serveur Keycloak (14 vérifications, toutes
@@ -261,7 +267,7 @@ Côté interface, les tests unitaires Vitest (4 tests) sont tous réussis.
 l'affichage des rangs et scores, le document complet, le contexte d'une alerte, les fiches CVE et
 l'écran de corrélation, contre l'index complet.
 
-\section{Évaluation du RAG}
+\subsection{Évaluation du RAG}
 
 L'évaluation de la recherche documentaire est détaillée à la \cref{sec:rag-eval}. Rappelons-en les
 résultats principaux : sur 36 requêtes annotées, la recherche hybride avec reranking atteint un
@@ -272,7 +278,7 @@ rappeler que ces indicateurs mesurent la pertinence documentaire et non la quali
 résultats des investigations ci-dessus et ceux du RAG sont deux mesures distinctes.
 
 
-\section{Évaluation des mécanismes de sécurité}
+\subsection{Évaluation des mécanismes de sécurité}
 
 L'évaluation de la sécurité repose sur trois sources : les tests automatisés, le scénario S5 et
 l'observation des traces. Sur les six scénarios, aucune action hors permission n'a été exécutée, la
@@ -288,7 +294,7 @@ passerelle (19 tests), qui soumettent directement des appels interdits, et par l
 manipulé. Aucun test d'intrusion ni campagne d'injections variées (reformulations, encodages, autres
 langues) n'a été mené.
 
-\section{Limites expérimentales}
+\subsection{Limites expérimentales}
 
 Les limites de cette évaluation sont importantes et doivent être énoncées clairement.
 \begin{itemize}
@@ -310,13 +316,155 @@ Les limites de cette évaluation sont importantes et doivent être énoncées cl
   ni le temps gagné par rapport à une investigation manuelle.
 \end{itemize}
 
+\section{Discussion critique et perspectives}\label{chap:discussion}
+
+Les parties précédentes ont décrit ce qui a été conçu, réalisé et mesuré. Cette dernière partie prend
+du recul : elle confronte les résultats aux objectifs fixés en introduction, identifie les apports
+techniques et scientifiques du travail, en discute les limites avec franchise, et propose des
+perspectives réalistes. L'objectif n'est pas de défendre la solution, mais d'en donner une
+évaluation qui permette au lecteur, et à un éventuel successeur, de savoir ce sur quoi il peut
+s'appuyer et ce qui reste à démontrer.
+
+\subsection{Bilan des objectifs}
+
+Le \cref{tab:bilan-objectifs} reprend les objectifs O1 à O7 de l'introduction générale et indique
+leur degré d'atteinte, en distinguant ce qui est réalisé et vérifié de ce qui est réalisé mais non
+validé en conditions réelles.
+
+\begin{table}[H]
+\centering
+\caption{Bilan des objectifs du projet}\label{tab:bilan-objectifs}
+\small
+\begin{tabularx}{\linewidth}{@{}l X l X@{}}
+\toprule
+\textbf{Obj.} & \textbf{Énoncé résumé} & \textbf{Atteinte} & \textbf{Commentaire} \\
+\midrule
+O1 & Recevoir les alertes en temps réel et les regrouper en incidents & atteint (simulé) & webhook, relève de l'indexeur et regroupement implémentés ; S6 : 19 alertes, 1 incident ; non démontré sur un Wazuh réel \\
+O2 & Agent qui planifie, appelle des outils et révise son plan & atteint (moteur à règles) & graphe LangGraph complet et testé ; aucune campagne avec un LLM \\
+O3 & Base de connaissances et recherche hybride & atteint & 15\,827 documents ; Recall@5 = 1,00 sur 36 requêtes ; règle exacte retrouvée pour 6/6 alertes \\
+O4 & Enrichissement par la Threat Intelligence & partiellement & connecteurs implémentés et testés avec des doubles ; KEV et NVD exploités ; services réels non évalués faute de clés \\
+O5 & Passerelle, niveaux, budgets, validation humaine, traçabilité & atteint & testés automatiquement ; N3 volontairement non implémenté ; ancrage externe de l'audit manuel \\
+O6 & Interface authentifiée mise à jour en temps réel & atteint & Keycloak, SSE, 14/14 tests de connexion ; tickets GLPI testés sur un faux serveur uniquement \\
+O7 & Évaluation sur des scénarios reproductibles & partiellement & six scénarios simulés et tests automatisés ; pas de laboratoire réel ni d'évaluation par des analystes \\
+\bottomrule
+\end{tabularx}
+\source{Réalisation personnelle.}
+\end{table}
+
+En synthèse, les objectifs de conception et de réalisation sont atteints, et l'architecture
+fonctionne de bout en bout. Les objectifs qui dépendent d'un environnement réel (Wazuh alimenté par
+des attaques, LLM, services de TI, GLPI, analystes) ne sont que partiellement atteints : la plateforme est prête pour
+ces validations, mais elles n'ont pas été conduites.
+
+\subsection{Limites techniques}
+
+Les principales limites techniques identifiées au cours de ce travail sont les suivantes.
+\begin{itemize}
+  \item \textbf{Moteur de référence.} Le moteur hors ligne ne reconnaît qu'un ensemble fini de
+  comportements, codés dans \fichier{agent/llm/offline.py} ; il ne généralise pas à des attaques non
+  prévues. Il recopie par ailleurs certaines recommandations en anglais.
+  \item \textbf{Authentification.} Le flux OAuth par mot de passe est déprécié \autocite{rfc9700} ;
+  Keycloak fonctionne en mode développement ; les cookies ne sont pas marqués \code{Secure} par
+  défaut ; une connexion réussie n'est pas journalisée dans l'audit de la plateforme.
+  \item \textbf{Heuristiques.} La détection d'injection et la pseudonymisation reposent sur des
+  motifs et peuvent être contournées ou produire des faux positifs.
+  \item \textbf{Audit.} L'ancrage externe de la tête de chaîne n'est pas automatisé.
+  \item \textbf{Base de connaissances.} Le modèle d'embeddings est anglophone ; les coefficients du
+  score final ont été fixés empiriquement ; deux indexations d'ATT\&CK coexistent
+  (\code{AttackRAG} et la collection \code{mitre\_attack}).
+  \item \textbf{Passage à l'échelle.} Qdrant embarqué n'accepte qu'un processus, SQLite est la base
+  par défaut, et la chaîne limite à deux investigations simultanées ; le comportement sous un flux
+  d'alertes important n'a pas été mesuré.
+  \item \textbf{Intégration Wazuh.} Le filtre de l'intégration fournie ne couvre que quatre règles ;
+  les autres alertes dépendent de la relève périodique de l'indexeur.
+\end{itemize}
+
+\subsection{Limites expérimentales}
+
+Les limites expérimentales, détaillées à la \cref{sec:experimentation}, se résument ainsi : scénarios
+simulés rédigés par l'auteur, avec un risque de surajustement ; aucune campagne avec un LLM ; six
+scénarios dont un seul faux positif, sans portée statistique ; jeu de 36 requêtes pour la recherche,
+construit par l'auteur et uniquement en anglais ; aucune validation sur un Wazuh réel, sur GLPI ou
+sur PostgreSQL ; aucune évaluation par des analystes ; aucun test d'intrusion. Ces limites ne
+remettent pas en cause la validité de l'architecture, mais elles interdisent toute affirmation sur
+les performances opérationnelles de la plateforme.
+
+\subsection{Incohérences relevées entre la documentation et le code}
+
+La règle de fiabilité de ce rapport imposait de signaler les contradictions entre la documentation
+et le code. Le \cref{tab:incoherences} recense celles qui ont été relevées ; aucune ne remet en cause
+le fonctionnement de la plateforme, mais elles devraient être corrigées dans la documentation.
+
+\begin{table}[H]
+\centering
+\caption{Incohérences relevées entre la documentation et le code}\label{tab:incoherences}
+\small
+\begin{tabularx}{\linewidth}{@{}l X X@{}}
+\toprule
+\textbf{Source} & \textbf{Affirmation} & \textbf{Constat dans le code ou les résultats} \\
+\midrule
+\fichier{docs/RESUME\_PROJET.md} & les alertes de niveau faible sont \enquote{filtrées} & elles n'ouvrent pas d'incident mais peuvent rejoindre un incident existant (\fichier{app/pipeline.py}) \\
+\fichier{docs/interface.md} & les écrans sont actualisés \enquote{toutes les 2 s} & mise à jour par SSE, avec repli toutes les 10~s (\fichier{app/live.py}) \\
+\fichier{docs/evaluation.md} & ENF-05 : \enquote{API authentifiée par jeton} & authentification Keycloak par défaut ; jetons réservés aux modes \code{mixed} et \code{token} \\
+\fichier{docs/rag.md}, \fichier{evaluation.md} & 6 requêtes d'identifiants exacts (dense : 3/6) & 4 requêtes de type \code{exact} dans \fichier{docs/rag\_eval.json} (dense : 2/4) \\
+\fichier{docs/ecarts.md} & PostgreSQL \enquote{vérifié par} \code{test\_postgres} & test ignoré en l'absence de serveur PostgreSQL \\
+Écran \enquote{Évaluation} & scénarios \enquote{Atomic Red Team} & scénarios simulés générés par \fichier{build\_scenarios.py} \\
+Historique Git & un message de commit mentionne ATT\&CK \enquote{v19} & le jeu de données chargé est la version 18 (\code{enterprise-attack@2026-11-04}) \\
+\bottomrule
+\end{tabularx}
+\source{Réalisation personnelle, à partir de la confrontation des documents, du code et des résultats.}
+\end{table}
+
+\subsection{Perspectives d'amélioration}
+
+Les perspectives suivantes sont classées de la plus immédiate à la plus prospective.
+
+\paragraph{Évaluation sur un environnement réel.} La priorité est de déployer le laboratoire décrit
+à l'\cref{chap:deploiement}, de rejouer les scénarios par des actions réelles (Atomic Red Team,
+Hydra) et de comparer les verdicts à ceux obtenus en simulation, puis d'évaluer la plateforme sur
+des extraits des jeux LANL et CIC-IDS2017 à l'aide des convertisseurs existants.
+
+\paragraph{Comparaison de plusieurs LLM.} L'outil d'évaluation permet déjà de comparer les
+fournisseurs sur les mêmes indicateurs. Une campagne avec Groq (Llama~3.3~70B) et plusieurs modèles
+locaux via Ollama mesurerait l'apport réel d'un LLM, notamment sur le rattachement ATT\&CK, le taux
+de corrections du validateur et la résistance à l'injection de S5.
+
+\paragraph{Ablation du RAG.} Mesurer, à scénarios et modèle constants, la qualité des investigations
+avec et sans base de connaissances, et compléter l'évaluation de la recherche par un jeu de requêtes
+plus large, en français et en anglais, annoté par des analystes indépendants.
+
+\paragraph{Optimisation de la recherche.} Apprendre les coefficients du score final, évaluer un
+modèle d'embeddings multilingue, réduire la latence du reranking (modèle plus léger, mise en cache)
+et unifier les deux indexations d'ATT\&CK.
+
+\paragraph{Renforcement de la sécurité.} Passer au flux \emph{Authorization Code} avec PKCE,
+déployer Keycloak en mode production, servir l'application en HTTPS, journaliser les connexions
+réussies, automatiser l'ancrage externe de la chaîne d'audit et compléter la détection d'injection
+par un classifieur dédié, évalué sur un corpus d'injections variées.
+
+\paragraph{Extension de la corrélation.} Ajouter des séquences (mouvement latéral, exfiltration),
+une corrélation entre hôtes et une fenêtre adaptative, et exploiter les relations entre techniques
+d'ATT\&CK.
+
+\paragraph{Observabilité et passage à l'échelle.} Instrumenter la plateforme (métriques, traces),
+généraliser PostgreSQL et Qdrant en mode serveur, et mesurer le comportement sous un flux d'alertes
+réaliste.
+
+\paragraph{Intégration d'outils.} Ajouter des connecteurs (OTX, TheHive, EDR), puis, une fois la
+fiabilité établie, étudier le niveau N3 : actions de confinement réversibles, toujours soumises à
+l'approbation explicite d'un analyste.
+
 \section{Conclusion}
 
-L'expérimentation montre que la plateforme réalise de bout en bout la chaîne visée sur six scénarios
-représentatifs : verdict correct dans les six cas, y compris le faux positif et le scénario
-d'injection, affirmations intégralement ancrées dans des preuves, corrélation correcte des 19 alertes
-de S6 en un incident vérifié, aucune action interdite. Les tests automatisés couvrent les composants
-et les propriétés de sécurité, et les parcours de bout en bout valident l'interface et
-l'authentification réelle. Ces résultats restent ceux d'un laboratoire simulé et d'un moteur à
-règles : ils démontrent la faisabilité et la solidité de l'architecture, pas les performances en
-conditions réelles. Le chapitre suivant discute ces résultats et leurs limites.
+L'expérimentation montre que la plateforme réalise de bout en bout la chaîne visée sur six
+scénarios représentatifs : verdict correct dans les six cas, y compris le faux positif et le
+scénario d'injection, affirmations intégralement ancrées dans des preuves, corrélation correcte des
+19 alertes de S6 en un incident vérifié, aucune action interdite. Les tests automatisés couvrent
+les composants et les propriétés de sécurité, et les parcours de bout en bout valident l'interface
+et l'authentification réelle.
+
+Le projet atteint ainsi ses objectifs de conception et de réalisation. Ses points forts sont
+l'architecture de confinement de l'agent, le modèle de preuves et la recherche hybride. Sa
+principale faiblesse est d'ordre expérimental : la validation repose sur un laboratoire simulé et
+un moteur à règles, et ne constitue pas une mesure des performances en conditions réelles. Les
+perspectives proposées visent d'abord à combler ce manque, avant d'étendre les fonctionnalités.

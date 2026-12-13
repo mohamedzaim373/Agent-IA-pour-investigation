@@ -1,15 +1,309 @@
 % =============================================================================
-% Chapitre 5 — Conception et implémentation de la base de connaissances RAG
+% Chapitre 3 — Réalisation : chaîne automatique, agent et base de connaissances
 % =============================================================================
-\chapter{Conception et implémentation de la base de connaissances RAG}\label{chap:rag}
+
+\chapter{Réalisation : chaîne automatique, agent et base de connaissances}\label{chap:developpement}
 
 \section{Introduction}
+
+Ce chapitre décrit la réalisation de la plateforme. La première partie présente les
+technologies employées, puis suit le parcours d'une alerte de bout en bout, de sa réception
+par la plateforme jusqu'à la validation humaine, en détaillant l'agent d'investigation. La
+seconde est consacrée à la base de connaissances et à la recherche hybride, composante la
+plus spécifique du projet. Les extraits de code reproduits sont tirés du dépôt et simplifiés lorsque c'est
+indiqué.
+
+\section{Chaîne automatique et agent intelligent}\label{sec:agent}
+
+\subsection{Technologies et frameworks}
+
+Le \cref{tab:technologies} résume les technologies employées et la raison de leur choix.
+
+\begingroup\small
+\begin{longtable}{@{}p{3.1cm}p{4.2cm}p{6.6cm}@{}}
+\caption{Technologies employées et justification}\label{tab:technologies}\\
+\toprule
+\textbf{Domaine} & \textbf{Technologie} & \textbf{Justification}\\
+\midrule
+\endfirsthead
+\toprule
+\textbf{Domaine} & \textbf{Technologie} & \textbf{Justification}\\
+\midrule
+\endhead
+API & FastAPI, Pydantic, Uvicorn & Validation stricte des entrées, documentation OpenAPI, injection de dépendances pour l'authentification\\
+Orchestration de l'agent & LangGraph & Graphe d'états explicite, testable, avec arêtes conditionnelles \cite{langgraphdocs}\\
+LLM & Groq (\code{llama-3.3-70b-versatile}), Ollama (\code{qwen2.5:7b-instruct}), modèle à règles & API compatible OpenAI ; exécution locale possible ; référence déterministe sans clé\\
+Base de connaissances & Qdrant, FastEmbed (BGE, cross-encoder ONNX) & Vecteurs denses et creux dans un même index, filtres, mode embarqué \cite{qdrantdocs,fastembed}\\
+Persistance & SQLAlchemy, SQLite / PostgreSQL & Même schéma sur les deux moteurs, déclencheurs d'ajout seul\\
+Authentification & Keycloak 26.5, OpenID Connect & Fournisseur d'identité libre, rôles, politique de mots de passe, protection contre la force brute \cite{keycloakdocs}\\
+Ticketing & GLPI (API REST) ou module interne & Outil de gestion de services libre répandu \cite{glpidocs}\\
+Interface & React, TypeScript, Vite, TanStack Router et Query, Tailwind, shadcn/ui & Application monopage typée, cache des données serveur, composants accessibles\\
+Temps réel & Server-Sent Events & Flux unidirectionnel serveur vers navigateur, reconnexion simple \cite{whatwgsse}\\
+Déploiement & Docker Compose & Reproductibilité, profils optionnels \cite{dockercompose}\\
+\bottomrule
+\end{longtable}
+\endgroup
+
+\subsection{Intégration avec Wazuh}
+
+\subsubsection{Réception des alertes}
+
+La plateforme reçoit les alertes Wazuh par deux voies. La première est le \emph{webhook} :
+la route \code{POST /api/alerts/wazuh} accepte le document JSON d'une alerte si l'en-tête
+\code{X-Webhook-Token} correspond au secret partagé \code{WEBHOOK\_TOKEN}. Ce secret est
+indépendant du mode d'authentification des analystes, de sorte que l'intégration
+fonctionne aussi lorsque l'interface exige Keycloak. La seconde voie est la \emph{relève
+périodique} : en mode \code{BACKEND=live}, la chaîne interroge \code{wazuh-alerts-*} toutes
+les \code{PIPELINE\_POLL\_S} secondes (30 par défaut). Les deux voies alimentent la même
+file, qui déduplique les alertes ; une alerte reçue deux fois n'est traitée qu'une fois.
+
+\subsubsection{Webhook}
+
+Côté Wazuh, l'intégration repose sur le mécanisme d'intégration personnalisée du
+gestionnaire \cite{wazuhintegration}. Le dépôt fournit le script
+\fichier{lab/wazuh/integrations/custom-ai-investigator} et le bloc \code{<integration>}
+correspondant dans \fichier{lab/wazuh/ossec.conf} : le gestionnaire exécute le script pour
+chaque alerte qui satisfait le filtre configuré, et le script transmet l'alerte à l'URL du
+webhook avec le secret. Cette intégration n'a pas pu être exercée contre un gestionnaire
+Wazuh réel dans l'environnement de développement ; elle est vérifiée par des tests qui
+simulent l'appel HTTP \avalider[recette de l'intégration sur la VM Wazuh].
+
+\subsection{Chaîne automatique d'investigation}
+
+La chaîne automatique est implémentée par la classe \code{IncidentEngine}
+(\fichier{app/pipeline.py}, 508~lignes). Les treize étapes demandées sont décrites
+ci-dessous dans l'ordre où elles s'exécutent.
+
+\paragraph{1. Réception de l'alerte.} La méthode \code{ingest} enregistre l'alerte dans la
+file (\code{AlertQueue.add}), qui renvoie la ligne enregistrée et un indicateur de
+création ; une alerte déjà connue s'arrête là. L'événement \code{alert} est publié sur le
+bus temps réel.
+
+\paragraph{2. Filtrage.} Le niveau de l'alerte est comparé à \code{PIPELINE\_MIN\_LEVEL} (5
+par défaut). Comme l'a montré le \cref{chap:analyse}, ce filtrage porte sur l'ouverture
+d'incident : une alerte de faible niveau est conservée dans la file et peut rejoindre un
+incident existant, mais n'en crée pas.
+
+\paragraph{3. Corrélation et regroupement.} La méthode \code{\_assign} parcourt les
+incidents ouverts du même lot et retient le premier dont la fenêtre
+$[\text{premier vu} - w,\ \text{dernier vu} + w]$ contient l'horodatage de l'alerte
+($w$ = \code{PIPELINE\_WINDOW\_MIN}, 30~minutes) et qui partage l'hôte, une adresse IP ou un
+compte. À défaut, un incident est créé avec un identifiant de la forme
+\code{INC-AAAAMMJJ-XXXXXX}. Le regroupement est temporisé : l'incident reste dans l'état
+\code{collecting} tant que de nouvelles alertes arrivent, et l'investigation n'est lancée
+qu'après \code{PIPELINE\_QUIET\_S} secondes de silence, dans la limite de
+\code{PIPELINE\_MAX\_HOLD\_S}. Le titre de l'incident est ensuite enrichi à partir des schémas
+reconnus par l'agent de corrélation, par exemple \og Force brute SSH, connexion réussie puis
+activité suspecte \fg.
+
+\paragraph{4. Extraction des entités.} L'incident cumule les hôtes, adresses, comptes,
+règles et techniques MITRE de ses alertes. Au lancement, l'alerte de plus haut niveau sert
+d'alerte de départ, et un résumé de l'incident avec jusqu'à 25 alertes est fourni à l'agent
+(champ \code{incident}), conformément à la règle~8 du prompt système qui lui demande
+d'enquêter sur l'incident entier.
+
+\paragraph{5. Planification de l'investigation.} Le nœud \code{qualify} formule la gravité
+et au moins deux hypothèses (vrai positif, faux positif ou activité légitime). Le nœud
+\code{plan} produit un plan explicite : chaque étape précise l'outil, ses paramètres,
+l'objectif et les hypothèses visées. Le prompt impose de commencer par la lecture de la
+règle déclenchée.
+
+\paragraph{6. Collecte des journaux.} Les outils \code{search\_logs} et
+\code{get\_process\_tree} interrogent le SIEM autour de l'alerte, dans les limites fixées par
+la politique (fenêtre maximale de 24~heures, 200 résultats). Les nouveaux observables
+externes découverts dans les journaux sont ajoutés à la liste à vérifier.
+
+\paragraph{7. Interrogation des services de Threat Intelligence.} \code{misp\_lookup}
+interroge MISP ; \code{ti\_lookup} interroge les fournisseurs adaptés au type d'observable ;
+\code{cve\_lookup} et \code{host\_vulnerabilities} renseignent les vulnérabilités. Un
+indicateur jugé malveillant déclenche une révision du plan (pivot, EF-11).
+
+\paragraph{8. Recherche dans la base RAG.} \code{wazuh\_rule\_lookup} lit la règle exacte et
+ses parents ; \code{knowledge\_search} recherche les détections équivalentes et les
+procédures ; \code{attack\_search} rattache les comportements aux techniques ATT\&CK avec un
+identifiant de fragment. L'outil \code{correlate\_alerts} vérifie enfin la séquence des
+alertes sur les événements bruts.
+
+\paragraph{9. Analyse par le LLM.} À chaque itération, le nœud \code{act} transmet au LLM
+le plan, le budget restant et les quatre dernières observations, balisées comme données non
+fiables ; le modèle choisit la prochaine action ou décide de conclure.
+
+\paragraph{10. Génération du verdict.} Le nœud \code{conclude} fournit au LLM la liste des
+preuves (150 au plus, 60\,000 caractères au plus), les résultats ATT\&CK, les hypothèses, les
+échecs et les injections détectées, et lui demande un rapport JSON conforme au modèle
+\code{InvestigationReport}. En cas d'erreur du modèle ou de rapport invalide, un rapport de
+secours est produit par le modèle à règles, et cette substitution est inscrite dans les
+limites du rapport.
+
+\paragraph{11. Production des preuves.} Chaque résultat accepté par la passerelle est
+converti par la mémoire de preuves en éléments \code{EV-001}, \code{EV-002}\ldots, rattachés
+à l'entrée d'audit de l'appel (\cref{chap:securite}). Le nœud \code{validate} vérifie
+ensuite que chaque affirmation cite des preuves existantes.
+
+\paragraph{12. Création ou mise à jour du ticket SOC.} Lorsque l'investigation se termine,
+la chaîne construit le ticket (titre, description, priorité) et le transmet au fournisseur
+configuré. Si l'incident a déjà un ticket, un suivi est ajouté au lieu d'un nouveau ticket.
+
+\paragraph{13. Validation humaine.} Le ticket et l'incident sont présentés à l'analyste,
+qui valide le verdict et décide des actions de réponse, toujours présentées comme des
+recommandations \og à valider \fg.
+
+\subsection{Orchestration avec LangGraph}
+
+\subsubsection{Nœuds}
+
+Le graphe est construit par la fonction \code{build\_graph} (\cref{lst:graph}). Chaque nœud
+est une fonction fermée sur le contexte d'exécution, ce qui lui donne accès à la
+passerelle, au LLM et à la mémoire de preuves sans que ces objets figurent dans l'état.
+
+\begin{lstlisting}[language=Python,caption={Construction du graphe (extrait de \fichier{agent/graph.py})},label={lst:graph}]
+g = StateGraph(AgentState)
+g.add_node("qualify", qualify);   g.add_node("plan", plan)
+g.add_node("act", act);           g.add_node("observe", observe)
+g.add_node("conclude", conclude); g.add_node("validate", validate)
+g.add_edge("qualify", "plan")
+g.add_edge("plan", "act")
+g.add_conditional_edges("act", after_act, {"observe": "observe", "conclude": "conclude"})
+g.add_conditional_edges("observe", after_observe,
+                        {"plan": "plan", "act": "act", "conclude": "conclude"})
+g.add_edge("conclude", "validate")
+g.add_conditional_edges("validate", after_validate, {"conclude": "conclude", END: END})
+\end{lstlisting}
+
+\subsubsection{Gestion des erreurs}
+
+La gestion des erreurs vise l'exigence ENF-04 : l'investigation doit toujours se terminer.
+Côté passerelle, un connecteur en échec transitoire est relancé une fois, un dépassement
+de délai est signalé, une réponse mal formée est rejetée, et toute exception est convertie
+en résultat d'échec. Côté agent, un échec est enregistré dans \code{failures} et provoque
+une révision du plan ; après quatre appels consécutifs refusés ou en échec
+(\code{max\_consecutive\_failures}), l'investigation s'arrête pour blocage. Une erreur du LLM
+dans \code{act} conduit à conclure avec la raison correspondante ; dans \code{conclude}, elle
+conduit au rapport de secours.
+
+\subsection{Moteur LLM}
+
+L'interface commune \code{BaseLLM} (\fichier{agent/llm/base.py}) expose une méthode
+\code{generate(task, system, user, context)} qui renvoie un objet JSON et comptabilise les
+jetons. Trois implémentations sont confirmées dans le code :
+\begin{itemize}[leftmargin=*]
+  \item \code{GroqLLM} : client de l'API compatible OpenAI de Groq
+        (\code{https://api.groq.com/openai/v1}), modèle par défaut
+        \code{llama-3.3-70b-versatile}, température nulle \cite{groqdocs} ;
+  \item \code{OllamaLLM} : client de l'API d'Ollama, modèle par défaut
+        \code{qwen2.5:7b-instruct} \cite{ollamadocs} ;
+  \item \code{OfflineLLM} : \og modèle de référence à règles \fg{}
+        (\code{rules-baseline-1.0}, 812~lignes), qui implémente les mêmes tâches
+        (qualifier, planifier, agir, rédiger, réparer) par des règles déterministes.
+\end{itemize}
+Le choix se fait par \code{LLM\_PROVIDER} ; lorsque Groq est demandé sans clé, le service
+bascule sur le modèle à règles et l'indique dans l'interface (\og LLM règles (clé Groq
+absente) \fg). Avec un fournisseur externe, le client est enveloppé par
+\code{PrivacyFilteredLLM}, qui pseudonymise les prompts et ré-identifie les réponses.
+
+Le modèle à règles joue un double rôle : il sert de référence d'évaluation reproductible et
+il permet d'exécuter et de tester toute la plateforme sans clé ni GPU. Il ne remplace pas un
+LLM : il ne reconnaît qu'un ensemble fini de comportements, listés dans
+\fichier{agent/llm/offline.py} (\fichier{docs/ecarts.md}). Tous les résultats
+d'investigation présentés au \cref{chap:evaluation} ont été obtenus avec ce modèle ; aucune
+campagne avec Groq ou Ollama n'a été exécutée \avalider[campagne d'évaluation avec un LLM].
+
+\subsection{Connecteurs et Threat Intelligence}
+
+Le connecteur de TI (\fichier{connectors/threat\_intel.py}) filtre les fournisseurs selon le
+type d'observable (table \code{SUPPORTS}) : AbuseIPDB ne traite que les adresses IP,
+MalwareBazaar que les empreintes (MD5, SHA-1, SHA-256), URLhaus les URL, domaines, adresses et
+empreintes MD5/SHA-256, ThreatFox les adresses, domaines, URL et empreintes ; VirusTotal couvre
+les adresses, domaines, URL et empreintes. Un fournisseur non configuré (clé absente) est
+simplement ignoré. Les réponses
+sont normalisées en un verdict (\code{malicious}, \code{suspicious}, \code{unknown}\ldots) et
+mises en cache. Le module \fichier{connectors/vuln\_intel.py} charge le catalogue KEV et les
+fiches NVD dans les tables \code{kev\_catalog} et \code{cve\_records}, interroge l'API NVD pour
+une CVE absente (identifiant public uniquement) et priorise les vulnérabilités : une CVE du
+catalogue KEV utilisée par des rançongiciels, ou de score CVSS supérieur ou égal à 9, est
+classée critique. Depuis 2025, les API d'abuse.ch exigent une clé gratuite
+(\code{ABUSECH\_AUTH\_KEY}) ; sans elle, ces fournisseurs restent inactifs.
+
+\subsection{Génération des rapports d'investigation}
+
+Le rapport suit le modèle Pydantic \code{InvestigationReport}
+(\fichier{agent/report\_models.py}). Il comprend le verdict (vrai positif, faux positif, à
+approfondir), la gravité, la confiance, une synthèse, la chronologie (horodatage, hôte,
+description, nature observée, déduite ou hypothétique, confiance, preuves, techniques), les
+techniques ATT\&CK avec leur justification et leur fragment, les IOC avec leurs sources, le
+périmètre impacté, les hypothèses et leur statut, le risque (score de 0 à 100 et facteurs),
+la corrélation, les vulnérabilités, les étapes d'investigation recommandées, les
+détections équivalentes, les recommandations, les règles Sigma proposées (non déployées),
+les références à la base de connaissances, les limites et la raison de l'arrêt. Le rendu
+Markdown (\fichier{evidence/report.py}) ajoute le plan exécuté et ses révisions, l'état du
+journal d'audit, les versions et l'annexe des preuves citées.
+
+\subsection{Gestion des incidents et tickets}
+
+Le module \fichier{app/ticketing.py} définit deux fournisseurs. Le fournisseur
+\emph{interne} stocke les tickets dans la table \code{tickets} et gère statut, notes et
+historique dans l'application. Le fournisseur \emph{GLPI} utilise l'API REST de GLPI
+(ouverture de session avec l'App-Token et le jeton utilisateur, création du ticket,
+ajout de suivis, lecture du statut) \cite{glpidocs}. Si GLPI est mal configuré au démarrage,
+l'application bascule sur le fournisseur interne et l'indique. La priorité GLPI (de 1 à 6)
+est dérivée de la gravité et du risque (\cref{lst:priorite}).
+
+\begin{lstlisting}[language=Python,caption={Calcul de la priorité du ticket (extrait de \fichier{app/ticketing.py})},label={lst:priorite}]
+def priority_of(severity, verdict, risk_score=None) -> int:
+    """Priorité GLPI (1 très basse … 5 très haute, 6 majeure)."""
+    if verdict == "false_positive":
+        return 2
+    base = {"critical": 5, "high": 4, "medium": 3, "low": 2}.get(severity or "", 3)
+    if verdict == "true_positive" and (risk_score or 0) >= 85:
+        return 6 if base >= 5 else base + 1
+    return base
+\end{lstlisting}
+
+Le titre suit le format \code{[SOC][<gravité>] <titre de l'incident> --- <hôtes> (<verdict>)}
+et la description reprend le verdict, la synthèse, les facteurs de risque, la corrélation,
+les techniques, la chronologie, les IOC, les recommandations à valider, les étapes
+d'investigation, la table des alertes et un lien vers l'incident. L'intégration GLPI est
+testée contre un faux serveur GLPI qui reproduit l'API (session, ticket, suivis, statut,
+indisponibilité puis renvoi) ; elle n'a pas été testée contre une instance GLPI réelle
+\avalider[recette contre une instance GLPI].
+
+\subsection{Communication temps réel}
+
+La communication temps réel utilise effectivement les Server-Sent Events
+(\fichier{app/live.py}, \fichier{frontend/src/lib/live.ts}). Côté serveur, un bus
+d'événements (\code{EventBus}) conserve les 5\,000 derniers événements numérotés dans une
+file circulaire protégée par une condition de synchronisation. Il est alimenté par quatre
+sources : un écouteur appelé après chaque ajout au journal d'audit, la chaîne automatique,
+le gestionnaire d'exécutions pour les étapes des investigations, et les services
+d'évaluation et de base de connaissances. Chaque événement ne porte que des identifiants et
+des \emph{sujets} (alertes, incidents, tickets, approbations, investigation, audit\ldots) ;
+l'interface relit ensuite les routes habituelles, qui appliquent les droits de l'analyste.
+Ce choix évite qu'un événement diffusé ne révèle une donnée à un utilisateur qui n'y aurait
+pas accès.
+
+La route \code{GET /api/stream?after=$n$} reprend après le dernier numéro reçu, envoie un
+battement toutes les 5~secondes et un événement \code{resync} si des événements ont été
+perdus, et ferme la connexion au bout de 240~secondes. Cette fermeture volontaire force le
+navigateur à se reconnecter et donc à revalider sa session, dont le jeton Keycloak expire
+au bout de 5~minutes. Côté client, une seule connexion est ouverte pour toute l'application ;
+les invalidations de cache sont regroupées par fenêtres de 250~ms, et en cas de coupure les
+écrans reviennent provisoirement à une relecture toutes les 10~secondes. Une mesure
+effectuée pendant le développement a relevé zéro requête vers l'API pendant 12~secondes
+d'inactivité, et l'apparition d'un incident moins de 0,1~s après le rejeu d'un scénario,
+dans l'environnement local de développement \avalider[mesure non archivée dans le dépôt].
+
+La documentation \fichier{docs/interface.md} contient encore, dans son tableau des écrans,
+la mention d'une relecture toutes les 2~secondes pour le centre d'opérations et le suivi
+d'investigation ; cette mention est antérieure au passage aux SSE et ne correspond plus au
+code, alors que la section \og Temps réel \fg{} du même document est à jour.
+
+\section{Base de connaissances et recherche hybride RAG}\label{chap:rag}
 
 L'architecture de génération augmentée par la recherche (RAG) occupe une place centrale dans la
 plateforme : c'est elle qui fournit à l'agent la connaissance experte dont un analyste dispose
 habituellement par sa formation, sa pratique et la documentation de son équipe. Le
-\cref{chap:etat-art} en a présenté les principes généraux ; le présent chapitre décrit la manière
-dont ces principes ont été déclinés pour l'investigation d'alertes Wazuh. Il présente successivement
+\cref{chap:etat-art} en a présenté les principes généraux ; cette partie décrit la manière
+dont ces principes ont été déclinés pour l'investigation d'alertes Wazuh. Elle présente successivement
 l'architecture du pipeline, les sources de connaissances et leur traitement, les mécanismes de
 recherche (hybride, fusion, reranking), la construction du contexte transmis au LLM, et enfin
 l'évaluation expérimentale de la recherche documentaire.
@@ -19,9 +313,9 @@ confondre. Le premier, plus ancien, est le module \code{AttackRAG} (\fichier{rag
 qui indexe en mémoire les fragments de la base MITRE ATT\&CK et sert l'outil \code{attack\_search}.
 Le second, plus récent et plus complet, est la base de connaissances multi-sources
 (\fichier{rag/kb/}), indexée dans Qdrant, qui sert les outils \code{wazuh\_rule\_lookup} et
-\code{knowledge\_search}. Le chapitre porte sur le second.
+\code{knowledge\_search}. Cette partie porte sur le second.
 
-\section{Architecture globale du pipeline RAG}
+\subsection{Architecture globale du pipeline RAG}
 
 Le pipeline comporte deux chaînes distinctes. La chaîne d'\emph{ingestion}, exécutée hors ligne
 (\code{python -m rag.kb all}), collecte les sources, les analyse, les normalise, les découpe et les
@@ -44,9 +338,9 @@ modèles BGE et MiniLM. Le corpus est trié et compressé sans horodatage, de so
 ne change que si une source change, ce qui permet de détecter au démarrage la nécessité d'une
 réindexation.
 
-\section{Sources de connaissances}\label{sec:rag-sources}
+\subsection{Sources de connaissances}\label{sec:rag-sources}
 
-\subsection{Documents indexés et services interrogés}
+\subsubsection{Documents indexés et services interrogés}
 
 Le cahier des charges du RAG énumère une douzaine de sources. Leur examen dans le code conduit à
 une distinction essentielle : certaines sont \emph{indexées} dans Qdrant et participent à la
@@ -87,7 +381,7 @@ la réalisation de ce travail, aucune clé VirusTotal, AbuseIPDB ou abuse.ch n'�
 ces connecteurs ont été testés par des tests unitaires avec des réponses simulées, mais pas contre
 les services réels \avalider[interrogation réelle des services de TI].
 
-\section{Pipeline d'ingestion}
+\subsection{Pipeline d'ingestion}
 
 L'ingestion se décompose en quatre commandes, exécutables séparément ou ensemble
 (\code{python -m rag.kb all}) : \code{fetch} collecte les sources dans \fichier{knowledge/raw/} et
@@ -100,7 +394,7 @@ Chaque format possède un analyseur dédié (XML tolérant pour Wazuh, dont les 
 sont pas des documents XML bien formés au sens strict, STIX pour ATT\&CK, YAML pour Sigma et
 Splunk, TOML pour Elastic, \code{pypdf} pour le document NIST).
 
-\section{Découpage des documents}
+\subsection{Découpage des documents}
 
 Le découpage (\emph{chunking}) conditionne directement la qualité de la recherche : un fragment
 trop petit perd son contexte, un fragment trop grand dilue sa pertinence. Plutôt qu'un découpage
@@ -133,7 +427,7 @@ Procédures du projet & Par phase de procédure (qualification, investigation, p
 Le nombre de jetons est estimé à partir du nombre de mots (\code{estimate\_tokens}), ce qui suffit
 pour borner la taille des fragments sans dépendre du tokenizer d'un modèle particulier.
 
-\section{Organisation des cinq collections}
+\subsection{Organisation des cinq collections}
 
 Le corpus est réparti en cinq collections Qdrant, dont les noms sont définis dans
 \fichier{rag/kb/schema.py} (constante \code{COLLECTIONS}). Le \cref{tab:collections} en donne le
@@ -166,7 +460,7 @@ verbeuse ne domine les résultats d'une collection courte mais essentielle : la 
 \code{incident\_response} ne compte que 81 documents, qui seraient noyés parmi les 15\,000 autres
 dans un index unique.
 
-\section{Recherche hybride}
+\subsection{Recherche hybride}
 
 La recherche hybride exécute en parallèle les deux recherches précédentes, auxquelles s'ajoute un
 troisième canal, le \emph{routage des identifiants exacts} (\code{\_exact\_candidates}). Si la
@@ -184,7 +478,7 @@ T1003.001 est citée par une centaine de logiciels et de groupes, si bien que sa
 \source{Réalisation personnelle, d'après \fichier{rag/kb/engine.py} (méthodes \code{search} et \code{\_finish}).}
 \end{figure}
 
-\section{Reciprocal Rank Fusion}
+\subsection{Reciprocal Rank Fusion}
 
 Les scores BM25 et cosinus ne sont pas comparables : le premier est non borné et dépend de la
 longueur de la requête, le second est compris entre $-1$ et $1$. Plutôt que de normaliser et
@@ -202,7 +496,7 @@ choix, simple, reste compétitif face à des fusions convexes de scores dont les
 appris. À l'issue de la fusion, seule la tête de la liste ($\max(4L, 20)$ candidats pour $L$
 résultats demandés) est conservée.
 
-\section{Reranking}
+\subsection{Reranking}
 
 Les encodeurs denses de type \emph{bi-encodeur} représentent requête et document séparément, ce
 qui permet de pré-calculer les vecteurs mais limite la finesse de la comparaison. Un
@@ -228,9 +522,9 @@ non relus conservent le seul terme RRF pondéré et le bonus exact. Ces coeffici
 empiriquement lors du développement ; ils n'ont pas fait l'objet d'une optimisation systématique,
 ce qui constitue une piste d'amélioration.
 
-\section{Construction du contexte pour le LLM}
+\subsection{Construction du contexte pour le LLM}
 
-\subsection{Récupération guidée par l'alerte}
+\subsubsection{Récupération guidée par l'alerte}
 
 La méthode \code{alert\_context} (\fichier{rag/kb/engine.py}) réalise la stratégie de
 récupération recommandée pour les alertes Wazuh : partir de l'identifiant exact, puis élargir
@@ -249,7 +543,7 @@ par la recherche sémantique et explicitement marquées comme non rattachées pa
 \source{Réalisation personnelle, d'après \code{KnowledgeBase.alert\_context}.}
 \end{figure}
 
-\section{Évaluation du système RAG}\label{sec:rag-eval}
+\subsection{Évaluation du système RAG}\label{sec:rag-eval}
 
 L'évaluation présentée ici mesure la \emph{pertinence de la recherche documentaire} : étant donné
 une requête, le système renvoie-t-il les documents attendus, et à quel rang ? Elle ne mesure
@@ -258,7 +552,7 @@ font l'objet du \cref{chap:evaluation}. Un Recall@5 parfait signifie que le bon 
 parmi les cinq premiers résultats ; il ne dit rien de la manière dont le LLM l'exploitera, ni de la
 présence d'une attaque dans les journaux.
 
-\subsection{Jeu de requêtes et méthodologie}
+\subsubsection{Jeu de requêtes et méthodologie}
 
 Le jeu d'évaluation est défini dans \fichier{evaluation/retrieval\_eval.py} (constante
 \code{QUERIES}) et exécuté par \code{python -m rag.kb eval}. Les résultats complets sont conservés
@@ -310,7 +604,7 @@ du résultat de rang $i$ et $\mathrm{rang}_1$ le rang du premier résultat perti
   \code{exact}.
 \end{itemize}
 
-\subsection{Résultats}
+\subsubsection{Résultats}
 
 Le \cref{tab:rag-ablation} reproduit les résultats mesurés, sans arrondi supplémentaire.
 
@@ -331,7 +625,7 @@ Hybride + reranking & 1.000 & 0.931 & 0.927 & 0.861 & 1.00 & 612 \\
 \source{\fichier{docs/rag\_eval.json}, exécution de \code{python -m rag.kb eval} sur la machine de développement.}
 \end{table}
 
-\subsection{Analyse comparative}
+\subsubsection{Analyse comparative}
 
 \paragraph{Complémentarité des méthodes.} Les échecs des deux méthodes simples sont
 \emph{disjoints}, ce qui est le résultat le plus instructif de l'évaluation. BM25 manque quatre
@@ -359,7 +653,7 @@ dure plusieurs dizaines de secondes, ce surcoût est acceptable ; pour une reche
 dans l'interface, il reste perceptible (la recherche de la \cref{fig:ecran-recherche} a pris
 3\,066~ms au premier appel, modèle non encore chargé en mémoire).
 
-\subsection{Récupération guidée par l'alerte}
+\subsubsection{Récupération guidée par l'alerte}
 
 Une seconde évaluation porte sur la fonction \code{alert\_context} appliquée aux alertes déclenchantes
 des six scénarios du laboratoire (résultats dans \fichier{docs/rag\_eval.json}, champ
@@ -374,7 +668,7 @@ connus des détections équivalentes), et c'est à l'investigation de conclure a
 note aussi que pour S5, les procédures proposées comprennent une procédure de force brute SSH sans
 rapport avec le scénario, ce qui illustre la marge de progrès du classement des procédures.
 
-\subsection{Limites de l'évaluation}
+\subsubsection{Limites de l'évaluation}
 
 Ces résultats doivent être interprétés avec prudence, pour plusieurs raisons. La taille de
 l'échantillon est faible : avec 36 requêtes, une seule requête représente 2,8 points de Recall@5,
@@ -395,14 +689,17 @@ métriques de fidélité au contexte \autocite{es2024ragas}.
 
 \section{Conclusion}
 
-Ce chapitre a présenté la conception et la réalisation de la base de connaissances : six domaines
-de sources officielles normalisés dans un schéma commun, un découpage guidé par la structure,
-15\,827 documents répartis en cinq collections Qdrant, et une recherche hybride combinant BM25 avec
-une tokenisation adaptée à la sécurité, des embeddings BGE, un routage des identifiants exacts, une
-fusion RRF, un filtrage par métadonnées et un reranking par cross-encodeur. L'évaluation sur 36
-requêtes confirme la complémentarité des méthodes lexicale et sémantique et l'apport du reranking
-sur l'ordre des résultats, dans les limites d'un jeu d'évaluation restreint et construit par
-l'auteur. La base reste un outil d'explication et d'orientation : elle ne prouve rien sur
-l'infrastructure, et sa sécurité repose sur l'encapsulation des contenus, la passerelle et le
-validateur. C'est à ces mécanismes de sécurité et de gouvernance qu'est consacré le chapitre
-suivant.
+La réalisation suit fidèlement l'architecture : la chaîne regroupe et temporise les alertes,
+l'agent enchaîne qualification, planification, actions et observations dans un graphe explicite,
+et chaque action passe par la passerelle. Les mécanismes de robustesse (relance, repli sur le
+modèle à règles, arrêt sur blocage, reprise) garantissent que l'investigation se termine toujours,
+en signalant ses limites.
+
+La base de connaissances fournit à l'agent son expertise : 15\,827 documents issus de sources
+officielles, découpés selon leur structure et répartis en cinq collections Qdrant, interrogés par
+une recherche hybride combinant BM25, embeddings BGE, routage des identifiants exacts, fusion RRF
+et reranking par cross-encodeur. L'évaluation sur 36 requêtes confirme la complémentarité des
+méthodes lexicale et sémantique et l'apport du reranking, dans les limites d'un jeu d'évaluation
+restreint et construit par l'auteur. La base reste un outil d'explication et d'orientation : elle
+ne prouve rien sur l'infrastructure, et sa sécurité repose sur les mécanismes de gouvernance
+présentés au chapitre suivant.

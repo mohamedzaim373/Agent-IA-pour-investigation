@@ -1,0 +1,385 @@
+% =============================================================================
+% Chapitre 2 — Analyse des besoins et conception
+% =============================================================================
+
+\chapter{Analyse des besoins et conception}\label{chap:analyse}
+
+\section{Introduction}
+
+Ce chapitre traduit la problématique en besoins vérifiables, puis présente l'architecture
+conçue pour y répondre. La première partie présente la solution proposée, identifie les
+acteurs et formalise les besoins fonctionnels et non fonctionnels ; la seconde décrit
+l'architecture globale, le déploiement, le backend et l'agent. Les exigences sont repérées par les
+identifiants du cahier des charges v2.0 cité dans le dépôt (EF pour les exigences
+fonctionnelles, ENF pour les non fonctionnelles, GP et GT pour la gouvernance des
+permissions et la traçabilité). Le texte intégral du cahier des charges ne figure pas dans
+le dépôt ; les intitulés ci-dessous sont reconstitués à partir des références qui en sont
+faites dans le code et la documentation \acompleter[annexer le cahier des charges v2.0].
+
+\section{Analyse des besoins et spécification}\label{sec:analyse}
+
+\subsection{Solution proposée}
+
+La solution proposée est une plateforme web unique, composée d'une API FastAPI et d'une
+interface React, qui orchestre une chaîne automatique en cinq étapes : réception,
+corrélation, regroupement, investigation et ticket. L'investigation est confiée à un agent
+LangGraph qui raisonne mais n'exécute rien lui-même : il formule des demandes d'appels
+d'outils qu'une passerelle valide, soumet à l'analyste ou refuse, selon une politique
+déclarative. Les connaissances proviennent d'une base RAG hybride distincte du SIEM ; les
+faits proviennent du SIEM ; la réputation des indicateurs provient de la Threat
+Intelligence. Chaque appel est journalisé dans un journal d'audit chaîné, chaque résultat
+devient une preuve numérotée, et le rapport final est validé de sorte que chaque
+affirmation cite au moins une preuve. Le \cref{tab:problemes-solution} associe chaque
+problème identifié à la réponse apportée.
+
+\begin{table}[htbp]
+\centering
+\caption{Correspondance entre problèmes identifiés et réponses de la solution}
+\label{tab:problemes-solution}
+\small
+\begin{tabularx}{\linewidth}{@{}p{0.8cm}X>{\raggedright\arraybackslash}p{4.6cm}@{}}
+\toprule
+\textbf{Pb} & \textbf{Réponse de la solution} & \textbf{Module principal}\\
+\midrule
+P1 & Regroupement des alertes en incidents par entités partagées et fenêtre temporelle ; corrélation vérifiée sur les événements bruts & \fichier{app/pipeline.py}, \fichier{agent/correlation.py}\\
+P2 & Agent outillé : journaux, arbre de processus, TI, base de connaissances, vulnérabilités & \fichier{agent/graph.py}, \fichier{connectors/}, \fichier{rag/kb/}\\
+P3 & Modèle de preuves EV-xxx et validation du rapport & \fichier{evidence/}, \fichier{agent/validator.py}\\
+P4 & Passerelle hors LLM, balisage des données non fiables, détection d'injection, pseudonymisation & \fichier{gateway/}\\
+P5 & Journal d'audit en ajout seul chaîné par SHA-256, déclencheurs SQL & \fichier{gateway/audit.py}\\
+P6 & Recommandations proposées, validation humaine, niveau N3 non implémenté & \fichier{gateway/approval.py}, \fichier{config/policy.yaml}\\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Identification des acteurs}
+
+Les acteurs humains correspondent aux rôles définis dans \fichier{config/analysts.yaml} et
+dans le realm Keycloak \fichier{config/keycloak/soc-realm.json}. Les acteurs systèmes sont
+les services avec lesquels la plateforme échange. Le \cref{tab:acteurs} les décrit.
+
+\begin{table}[htbp]
+\centering
+\caption{Acteurs de la plateforme}
+\label{tab:acteurs}
+\small
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{3.2cm}X@{}}
+\toprule
+\textbf{Acteur} & \textbf{Rôle et droits (d'après la politique du projet)}\\
+\midrule
+Analyste SOC & Consulte les incidents, lance et suit les investigations, valide ou refuse les appels soumis, donne des consignes, gère les tickets ; autonomie maximale N2\\
+Analyste junior & Mêmes fonctions, sans l'outil \code{ti\_lookup} (aucune exposition d'observables à l'extérieur) ; autonomie maximale N1\\
+Responsable SOC & Droits de l'analyste, lecture du journal d'audit, réindexation de la base de connaissances\\
+Auditeur & Lecture seule des rapports et du journal d'audit ; aucun outil ; ne peut ni lancer ni valider\\
+Wazuh (système) & Transmet les alertes par webhook ; son indexeur est interrogé en lecture\\
+Keycloak (système) & Authentifie les analystes et fournit leurs rôles dans des jetons OIDC\\
+LLM (système) & Groq, Ollama ou modèle de référence à règles ; ne voit que des données pseudonymisées si le service est externe\\
+Services de TI (systèmes) & MISP, VirusTotal, AbuseIPDB, abuse.ch, NVD ; interrogés par la passerelle\\
+GLPI (système) & Reçoit les tickets SOC lorsque \code{TICKETING=glpi}\\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Besoins fonctionnels}
+
+Les besoins fonctionnels se regroupent en sept familles. Le \cref{tab:ef} les associe aux
+identifiants du cahier des charges lorsque ceux-ci sont cités dans le dépôt ; les besoins
+apparus en cours de projet (chaîne automatique, ticketing, temps réel) sont repérés par la
+mention \og ajout \fg.
+
+\begingroup\small
+\begin{longtable}{@{}p{2.1cm}p{9.2cm}p{2.6cm}@{}}
+\caption{Besoins fonctionnels}\label{tab:ef}\\
+\toprule
+\textbf{Réf.} & \textbf{Besoin} & \textbf{Statut}\\
+\midrule
+\endfirsthead
+\toprule
+\textbf{Réf.} & \textbf{Besoin} & \textbf{Statut}\\
+\midrule
+\endhead
+EF-01 & Ingérer une alerte Wazuh (webhook, synchronisation de l'indexeur) ou saisie manuellement & implémenté\\
+EF-02 & Extraire les observables (IP, domaines, URL, empreintes, comptes, processus), y compris d'une commande PowerShell encodée & implémenté\\
+EF-03 & Qualifier l'alerte : gravité, hypothèses vrai/faux positif & implémenté\\
+EF-04, EF-05 & Établir un plan explicite et le réviser en justifiant chaque changement & implémenté\\
+EF-06 & Arrêter l'investigation sur conclusion, plan épuisé, budget ou blocage, et en donner la raison & implémenté\\
+EF-07 à EF-11 & Interroger Wazuh, la TI (au moins deux sources), MISP, ATT\&CK ; pivoter sur un IOC malveillant & implémenté\\
+EF-12 & Proposer des règles de détection Sigma (non déployées) & implémenté (modèle à règles)\\
+EF-13, EF-14 & Produire une chronologie sourcée distinguant faits, déductions et hypothèses & implémenté\\
+EF-15 & Produire un rapport structuré (verdict, gravité, confiance, techniques, IOC, périmètre, recommandations, limites) & implémenté\\
+EF-16 à EF-18 & Offrir une interface, l'export du rapport et le suivi en temps réel & implémenté (export Markdown et JSON)\\
+EF-19 & Soumettre les actions sensibles à la validation de l'analyste & implémenté\\
+EF-20 & Permettre à l'analyste de corriger l'agent (consigne) et de l'arrêter & implémenté\\
+Ajout & Regrouper automatiquement les alertes en incidents corrélés & implémenté\\
+Ajout & Investiguer automatiquement chaque incident et ouvrir systématiquement un ticket (GLPI ou interne) & implémenté (GLPI testé contre un serveur simulé)\\
+Ajout & Rechercher dans une base de connaissances hybride et afficher le contexte d'une alerte & implémenté\\
+Ajout & Corréler les alertes autour d'une alerte et vérifier la séquence sur les événements bruts & implémenté\\
+Ajout & Pousser les changements d'état vers l'interface en temps réel & implémenté (SSE)\\
+\bottomrule
+\end{longtable}
+\endgroup
+
+\subsection{Besoins non fonctionnels}
+
+Les besoins non fonctionnels encadrent la qualité du service. Ils sont repris de
+\fichier{docs/evaluation.md}, qui les accompagne des résultats observés
+(\cref{tab:enf}). La colonne \og vérification \fg{} renvoie à la partie où le résultat est
+discuté.
+
+\begin{table}[htbp]
+\centering
+\caption{Besoins non fonctionnels}
+\label{tab:enf}
+\small
+\begin{tabularx}{\linewidth}{@{}p{1.6cm}>{\raggedright\arraybackslash}p{3.2cm}X@{}}
+\toprule
+\textbf{Réf.} & \textbf{Exigence} & \textbf{Critère et vérification}\\
+\midrule
+ENF-01 & Fiabilité & Moins de 5\,\% d'affirmations non étayées (\cref{chap:evaluation})\\
+ENF-02 & Performance & Investigation en moins de 10~minutes (\cref{chap:evaluation})\\
+ENF-03 & Explicabilité & Plan, révisions et justifications visibles dans le rapport\\
+ENF-04 & Robustesse & L'investigation se termine malgré l'échec d'un connecteur ou du LLM\\
+ENF-05 & Sécurité & Interface authentifiée, rôles, secrets hors du code (\cref{chap:securite})\\
+ENF-06 & Modularité & Un outil = un schéma, une entrée de politique, un exécuteur\\
+ENF-07 & Indépendance du modèle & Fournisseur de LLM interchangeable (\code{offline}, \code{groq}, \code{ollama})\\
+ENF-08 & Reproductibilité & Déploiement Docker Compose, versions et données de référence figées\\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Modélisation UML}
+
+\subsubsection{Diagramme de cas d'utilisation}
+
+La \cref{fig:uc} présente le diagramme de cas d'utilisation. Les relations
+\og include \fg{} traduisent l'obligation d'authentification pour les acteurs humains ; la
+flèche de généralisation indique que l'analyste junior est un analyste aux droits réduits. Le
+responsable SOC dispose de tous les cas d'utilisation de l'analyste, auxquels s'ajoutent la
+lecture de l'audit et la réindexation de la base ; ces liens ne sont pas tous tracés pour
+préserver la lisibilité.
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[font=\scriptsize]
+\node[draw=Bleu,rounded corners=3pt,minimum width=86mm,minimum height=118mm,label={[font=\small\bfseries,color=Bleu]above:Plateforme d'investigation}] (sys) at (0,0) {};
+\node[usecase] (u1) at (0,5.2) {Recevoir et corréler\\les alertes};
+\node[usecase] (u2) at (0,4.0) {Investiguer un incident\\(agent)};
+\node[usecase] (u3) at (0,2.8) {Ouvrir / mettre à jour\\un ticket SOC};
+\node[usecase] (u4) at (0,1.6) {Suivre une investigation\\en temps réel};
+\node[usecase] (u5) at (0,0.4) {Valider / refuser\\un appel d'outil};
+\node[usecase] (u6) at (0,-0.8) {Donner une consigne,\\arrêter l'enquête};
+\node[usecase] (u7) at (0,-2.0) {Gérer les tickets};
+\node[usecase] (u8) at (0,-3.2) {Rechercher dans la base\\de connaissances, corréler};
+\node[usecase] (u9) at (0,-4.4) {Vérifier le journal\\d'audit};
+\node[usecase,fill=GrisClair,draw=Gris] (ua) at (2.6,-5.45) {S'authentifier};
+\bonhomme{-6.2,4.2}{wz}{Wazuh}
+\bonhomme{-6.2,1.0}{an}{Analyste}
+\bonhomme{-6.2,-2.6}{jr}{Analyste\\junior}
+\bonhomme{6.2,1.0}{mg}{Responsable\\SOC}
+\bonhomme{6.2,-3.4}{au}{Auditeur}
+\bonhomme{6.2,4.4}{tk}{GLPI}
+\draw (wz) -- (u1.west); \draw (wz) -- (u2.west);
+\draw (an) -- (u4.west); \draw (an) -- (u5.west); \draw (an) -- (u6.west); \draw (an) -- (u7.west); \draw (an) -- (u8.west);
+\draw[-{Triangle[open]}] (jr) -- (an);
+\draw (mg) -- (u9.east); \draw (au) -- (u9.east);
+\draw (tk) -- (u3.east);
+\draw[flechep] (u2) -- node[etiq,right]{\guillemotleft include\guillemotright} (u3);
+\draw[flechep] (u9.south) -- node[etiq,left]{\guillemotleft include\guillemotright} (ua);
+\draw[flechep] (u7.east) to[bend left=20] node[etiq,right]{\guillemotleft include\guillemotright} (ua.north);
+\end{tikzpicture}
+\caption{Diagramme de cas d'utilisation}
+\label{fig:uc}
+\source{réalisation personnelle à partir des rôles de \fichier{config/analysts.yaml}.}
+\end{figure}
+
+\section{Conception et architecture de la solution}\label{chap:conception}
+
+Cette partie présente l'architecture de la plateforme telle qu'elle est implémentée dans le
+dépôt. Elle part d'une vue globale, puis présente le déploiement, le backend et l'agent ; la
+base de connaissances et la sécurité sont détaillées aux chapitres suivants. Les diagrammes ont été établis à partir
+du code source (modules, routes et tables effectivement présents) et non à partir d'une
+architecture théorique.
+
+\subsection{Vue globale de l'architecture}
+
+L'architecture repose sur un principe structurant, énoncé dans
+\fichier{docs/architecture.md} et vérifiable dans le code : \emph{l'agent n'appelle jamais
+un connecteur directement}. Trois fonctions sont strictement séparées. Le
+\emph{raisonnement} est confié au graphe LangGraph et au LLM, qui n'ont aucun accès aux
+systèmes. L'\emph{exécution sous politique} est confiée à la passerelle, seul point
+d'entrée vers les connecteurs. La \emph{mémoire de preuves} n'accepte que des résultats
+déjà journalisés. Deux autres sources sont isolées : la base de connaissances, qui explique
+sans prouver, et la Threat Intelligence, interrogée par recherche exacte.
+
+La \cref{fig:archi-globale} représente cette architecture et sa répartition entre la
+machine virtuelle qui héberge Wazuh, le poste hôte qui héberge la plateforme et les
+services externes.
+
+\begin{figure}[htbp]
+\centering
+\resizebox{\linewidth}{!}{\input{figures/architecture/architecture_globale}}
+\caption{Architecture globale de la plateforme}
+\label{fig:archi-globale}
+\source{réalisation personnelle d'après \fichier{docs/architecture.md}, \fichier{docker-compose.yml} et le code source.}
+\end{figure}
+
+Ce découpage répond directement aux limites des LLM identifiées au
+\cref{chap:etat-art}. Puisque le modèle peut se tromper ou être manipulé, ce n'est pas lui
+qui décide de ce qui est exécuté ; puisque ses connaissances sont incomplètes, elles sont
+complétées par une base externe ; puisque ses affirmations peuvent être inventées, elles
+sont vérifiées contre des preuves dont l'origine est attestée par le journal d'audit.
+
+\subsection{Architecture de déploiement}
+
+Le déploiement cible sépare trois zones, comme le montre la \cref{fig:deploiement}. La
+\emph{machine virtuelle Wazuh} héberge le gestionnaire, l'indexeur, le tableau de bord et
+le script d'intégration \fichier{custom-ai-investigator} qui transmet les alertes. Le
+\emph{PC hôte} exécute Docker Compose : le conteneur \code{app} (API, interface, Qdrant
+embarqué, SQLite, modèles d'embeddings) et le conteneur \code{keycloak} démarrent par
+défaut ; PostgreSQL, GLPI, Ollama, MISP et Qdrant en mode serveur sont des profils
+optionnels. Les \emph{services externes} (API Groq, services de TI, NVD) sont joints par
+Internet.
+
+\begin{figure}[htbp]
+\centering
+\resizebox{0.95\linewidth}{!}{\input{figures/architecture/deploiement}}
+\caption{Diagramme de déploiement}
+\label{fig:deploiement}
+\source{réalisation personnelle d'après \fichier{docker-compose.yml} et \fichier{docs/laboratoire.md}.}
+\end{figure}
+
+Les deux zones communiquent dans les deux sens. La VM pousse les alertes vers le port 8000
+du PC hôte (intégration Wazuh, en-tête \code{X-Webhook-Token}). Le PC hôte interroge
+l'indexeur de la VM sur le port 9200, en HTTPS, avec un compte que la documentation
+recommande de limiter à la lecture des index \code{wazuh-alerts-*} et
+\code{wazuh-archives-*}. Dans le laboratoire décrit par \fichier{docs/laboratoire.md}, ces
+échanges se font sur un réseau privé hôte (192.168.56.0/24).
+
+\subsection{Architecture Backend}
+
+Le backend est une application FastAPI unique (\fichier{app/api.py}, 741~lignes) qui
+assemble les services au démarrage et expose 68 routes déclarées sous \code{/api} (43 dans \fichier{app/api.py}, 13 dans \fichier{app/soc\_api.py}, 12 dans \fichier{app/kb\_api.py}). Le
+\cref{tab:modules-backend} décrit ses modules principaux.
+
+\begin{table}[htbp]
+\centering
+\caption{Modules principaux du backend}
+\label{tab:modules-backend}
+\small
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{4.6cm}X@{}}
+\toprule
+\textbf{Module} & \textbf{Responsabilité}\\
+\midrule
+\fichier{app/api.py} & Création de l'application, cycle de vie (démarrage de la chaîne, indexation de la base en tâche de fond), routes REST, flux SSE, données de référence\\
+\fichier{app/pipeline.py} & Moteur d'incidents : rattachement des alertes, regroupement, lancement des investigations, reprise après redémarrage, création et suivi des tickets\\
+\fichier{app/alerts.py} & File d'alertes : enregistrement, déduplication, filtres, synchronisation avec l'indexeur\\
+\fichier{app/run\_manager.py} & Exécution des investigations en arrière-plan, consignes de l'analyste, arrêt manuel, fil d'événements\\
+\fichier{app/ticketing.py} & Fournisseurs de tickets GLPI (API REST) et interne ; construction du ticket ; priorités\\
+\fichier{app/live.py} & Bus d'événements numérotés et générateur SSE\\
+\fichier{app/oidc.py}, \fichier{app/auth.py} & Validation des jetons Keycloak, sessions par cookies, rôles, protection CSRF\\
+\fichier{app/kb\_api.py} & Routes de la base de connaissances, de la TI structurée et de la corrélation\\
+\fichier{app/views.py}, \fichier{app/health.py} & Vues de lecture (investigations, preuves, chronologie) et état des connecteurs\\
+\fichier{app/evaluation\_service.py} & Campagnes d'évaluation sur les scénarios du laboratoire\\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Le choix de FastAPI tient à trois propriétés : la validation des entrées par des modèles
+Pydantic \cite{pydanticdocs}, la génération automatique de la documentation OpenAPI
+(\code{/api/docs}) et l'injection de dépendances, utilisée pour imposer l'authentification
+(\code{Depends(current\_analyst)}) sur chaque route protégée \cite{fastapidocs}. Les
+investigations, longues, s'exécutent dans des fils d'exécution d'arrière-plan : une route
+de lancement répond immédiatement par un code 202 et l'avancement est suivi par le flux
+temps réel.
+
+\subsection{Architecture de l'agent IA}
+
+L'agent est un graphe d'états LangGraph défini dans \fichier{agent/graph.py}. Son état
+(\code{AgentState}) contient notamment les observables, les hypothèses, la gravité, le
+plan et l'historique de ses révisions, les observations, les échecs, les injections
+détectées, le rapport et le résultat de la validation. Ses dépendances d'exécution
+(\code{AgentContext}) sont injectées séparément : passerelle, LLM, mémoire de preuves,
+journal d'audit, moteur de recherche ATT\&CK, politique, pseudonymiseur, file des
+consignes de l'analyste et contrôle d'arrêt. Cette séparation entre état et contexte
+garantit que l'état ne contient que des données sérialisables et que les capacités de
+l'agent sont fixées par l'orchestrateur, non par le modèle.
+
+Le graphe comprend six nœuds reliés par des arêtes conditionnelles
+(\cref{fig:cycle-agent}). Le nœud \code{qualify} extrait les observables et formule des
+hypothèses ; \code{plan} établit ou révise le plan ; \code{act} contrôle les budgets,
+demande au LLM la prochaine action et transmet l'appel à la passerelle ; \code{observe}
+enregistre les preuves et détecte les nouveaux observables ; \code{conclude} rédige le
+rapport ; \code{validate} vérifie les citations et peut renvoyer une fois vers
+\code{conclude} pour réparation.
+
+\begin{figure}[htbp]
+\centering
+\resizebox{\linewidth}{!}{\input{figures/workflow/cycle_agent}}
+\caption{Cycle de vie de l'agent (graphe LangGraph)}
+\label{fig:cycle-agent}
+\source{réalisation personnelle d'après \fichier{agent/graph.py} (fonctions \code{after\_act}, \code{after\_observe}, \code{after\_validate}).}
+\end{figure}
+
+Les outils de l'agent sont déclarés dans \fichier{config/policy.yaml} et décrits par des
+schémas Pydantic stricts dans \fichier{gateway/tool\_schemas.py}. Le
+\cref{tab:outils} les récapitule.
+
+\begin{table}[htbp]
+\centering
+\caption{Outils déclarés dans la politique}
+\label{tab:outils}
+\small
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{3.3cm}>{\raggedright\arraybackslash}p{2.2cm}X@{}}
+\toprule
+\textbf{Outil} & \textbf{Classe} & \textbf{Fonction}\\
+\midrule
+\code{search\_logs} & lecture interne & Recherche dans \code{wazuh-alerts-*} et \code{wazuh-archives-*} (fenêtre $\leq$ 24~h, 200 résultats)\\
+\code{get\_process\_tree} & lecture interne & Arbre de processus autour d'un processus\\
+\code{misp\_lookup} & lecture interne & Recherche d'un observable dans MISP\\
+\code{ti\_lookup} & lecture externe & Réputation auprès de VirusTotal, AbuseIPDB, URLhaus, ThreatFox, MalwareBazaar ; observables internes interdits\\
+\code{attack\_search} & lecture interne & Recherche dans l'index ATT\&CK en mémoire (fragments \code{Txxxx\#k})\\
+\code{wazuh\_rule\_lookup} & lecture interne & Règle Wazuh exacte, parents, décodeur, MITRE\\
+\code{knowledge\_search} & lecture interne & Recherche hybride dans Qdrant\\
+\code{cve\_lookup} & lecture interne & Fiche CVE : KEV et CVSS\\
+\code{host\_vulnerabilities} & lecture interne & Vulnérabilités d'un hôte priorisées avec KEV\\
+\code{correlate\_alerts} & lecture interne & Corrélation et vérification sur les événements bruts\\
+\code{isolate\_host} & action & Déclaré, \textbf{désactivé} (niveau N3 non implémenté)\\
+\bottomrule
+\end{tabularx}
+\source{\fichier{config/policy.yaml}.}
+\end{table}
+
+\subsection{Diagrammes architecturaux}
+
+Les diagrammes d'architecture globale, de déploiement et du cycle de vie de l'agent ont
+été présentés dans les sections précédentes. Un diagramme de séquence complète la
+description dynamique.
+
+\paragraph{Traitement d'une alerte.} La \cref{fig:seq-alerte} détaille la réception d'une
+alerte : contrôle du secret, déduplication dans la file, recherche d'un incident ouvert
+partageant une entité, publication des événements sur le bus, puis déclenchement de
+l'investigation lorsque l'incident est resté silencieux pendant \code{PIPELINE\_QUIET\_S}
+secondes (45 par défaut) ou que l'attente maximale (300~s) est atteinte. Une alerte de
+niveau supérieur ou égal à \code{PIPELINE\_URGENT\_LEVEL} (12) déclenche l'enquête sous
+10~secondes.
+
+\begin{figure}[htbp]
+\centering
+\resizebox{\linewidth}{!}{\input{figures/workflow/sequence_alerte}}
+\caption{Diagramme de séquence du traitement d'une alerte}
+\label{fig:seq-alerte}
+\source{réalisation personnelle d'après \fichier{app/pipeline.py}.}
+\end{figure}
+
+\section{Conclusion}
+
+L'analyse a permis de formaliser les besoins fonctionnels et non fonctionnels de la plateforme
+et d'identifier ses acteurs. Elle a aussi mis en évidence un point de vigilance : la documentation
+de synthèse simplifie parfois le comportement réel (traitement des alertes de faible niveau), ce
+qui justifie de toujours revenir au code.
+
+L'architecture retenue pour répondre à ces besoins sépare le raisonnement, l'exécution et la
+preuve, isole les connaissances des faits et confie la décision finale à l'analyste. Elle tient
+dans un déploiement simple --- un conteneur applicatif et un fournisseur d'identité, plus des
+profils optionnels --- tout en restant extensible : un nouvel outil se résume à un schéma, une
+entrée de politique et un exécuteur. Le chapitre suivant décrit la réalisation de la chaîne
+automatique, de l'agent et de la base de connaissances.
