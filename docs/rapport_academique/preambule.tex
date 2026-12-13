@@ -1,5 +1,5 @@
 % =====================================================================
-%  Préambule du mémoire — paquets, mise en page, styles et macros
+%  Préambule du rapport — paquets, mise en page, styles et macros
 % =====================================================================
 \usepackage[utf8]{inputenc}
 \usepackage[T1]{fontenc}
@@ -59,7 +59,7 @@
 \titleformat{\subsection}{\normalfont\large\bfseries\color{BleuFonce}}{\thesubsection}{0.8em}{}
 \titleformat{\subsubsection}{\normalfont\normalsize\bfseries}{\thesubsubsection}{0.8em}{}
 \setcounter{secnumdepth}{3}
-\setcounter{tocdepth}{2}
+\setcounter{tocdepth}{1}
 
 % --- Couleurs --------------------------------------------------------------
 \definecolor{Bleu}{HTML}{1F4E79}
@@ -106,7 +106,7 @@
 \newtcolorbox{encadre}[1][]{enhanced,breakable,colback=BleuClair!60,colframe=Bleu,boxrule=0.6pt,arc=2pt,left=6pt,right=6pt,top=4pt,bottom=4pt,fonttitle=\bfseries\small,#1}
 \newtcolorbox{attention}[1][]{enhanced,breakable,colback=OrangeClair,colframe=Orange,boxrule=0.6pt,arc=2pt,left=6pt,right=6pt,top=4pt,bottom=4pt,fonttitle=\bfseries\small,#1}
 
-% --- Marqueurs de fiabilité (règles du mémoire) ---------------------------
+% --- Marqueurs de fiabilité (règles du rapport) ---------------------------
 \newcommand{\acompleter}[1][]{\textcolor{Rouge}{\textbf{[INFORMATION À COMPLÉTER]}}\ifx\relax#1\relax\else\textcolor{Rouge}{\,\footnotesize(#1)}\fi}
 \newcommand{\aconfirmer}[1][]{\textcolor{Orange}{\textbf{[FONCTIONNALITÉ À CONFIRMER]}}\ifx\relax#1\relax\else\textcolor{Orange}{\,\footnotesize(#1)}\fi}
 \newcommand{\avalider}[1][]{\textcolor{Violet}{\textbf{[RÉSULTAT À VALIDER]}}\ifx\relax#1\relax\else\textcolor{Violet}{\,\footnotesize(#1)}\fi}
@@ -152,7 +152,7 @@
   \end{scope}}
 
 % --- Bibliographie ---------------------------------------------------------
-\usepackage[backend=biber,style=ieee,defernumbers=true,sorting=none,urldate=long,dashed=false]{biblatex}
+\usepackage[backend=biber,style=ieee,sorting=none,urldate=long,dashed=false]{biblatex}
 \addbibresource{bibliography/references.bib}
 \DefineBibliographyStrings{french}{urlseen={consulté le}}
 % Pages web sans date de publication : pas de parenthèses vides « () ».
@@ -161,7 +161,7 @@
 
 % --- Liens -----------------------------------------------------------------
 \usepackage[hidelinks,unicode,bookmarksnumbered]{hyperref}
-\hypersetup{pdftitle={Plateforme intelligente d'investigation des incidents de cybersécurité},pdfauthor={À compléter},pdfsubject={Mémoire de projet de fin d'études},pdfkeywords={SOC, Wazuh, SIEM, LLM, RAG, agent IA, LangGraph}}
+\hypersetup{pdftitle={Plateforme intelligente d'investigation des incidents de cybersécurité},pdfauthor={À compléter},pdfsubject={Rapport de projet de fin de module},pdfkeywords={SOC, Wazuh, SIEM, LLM, RAG, agent IA, LangGraph}}
 \usepackage[french,noabbrev]{cleveref}
 \graphicspath{{figures/}}
 % Le deux-points actif de babel-french est incompatible avec les étiquettes « chap:… » de cleveref.

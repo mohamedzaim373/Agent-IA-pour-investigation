@@ -2,45 +2,6 @@
 %  Pages préliminaires
 % =====================================================================
 
-% ------------------------------------------------------------- Dédicaces
-\chapter*{Dédicaces}
-\addcontentsline{toc}{chapter}{Dédicaces}
-\thispagestyle{plain}
-\vspace*{2cm}
-\begin{flushright}
-\begin{minipage}{0.75\linewidth}
-\itshape
-\acompleter[texte des dédicaces rédigé par l'étudiant]
-
-\medskip
-Cette page est volontairement laissée à l'auteur du mémoire : les dédicaces relèvent
-de l'expression personnelle et ne peuvent pas être rédigées à sa place.
-\end{minipage}
-\end{flushright}
-
-% ------------------------------------------------------------- Remerciements
-\chapter*{Remerciements}
-\addcontentsline{toc}{chapter}{Remerciements}
-\thispagestyle{plain}
-
-Au terme de ce projet de fin d'études, je tiens à exprimer ma reconnaissance à toutes les
-personnes qui ont contribué, de près ou de loin, à sa réalisation.
-
-Je remercie mon encadrant académique, \EncadrantAcademique, pour la qualité de son
-encadrement, la rigueur de ses remarques et la confiance qu'il m'a accordée tout au long de
-ce travail.
-
-Je remercie également mon encadrant professionnel, \EncadrantProfessionnel, ainsi que
-l'équipe de \OrganismeAccueil, pour leur accueil, leur disponibilité et le partage de leur
-expérience des opérations de sécurité.
-
-Mes remerciements s'adressent enfin aux membres du jury, qui ont accepté d'évaluer ce
-travail, et à l'ensemble du corps enseignant de la filière \Filiere\ de
-l'\Etablissement, pour la formation reçue.
-
-\medskip
-\noindent\acompleter[remerciements personnalisés à adapter par l'étudiant]
-
 % ------------------------------------------------------------- Résumé
 \chapter*{Résumé}
 \addcontentsline{toc}{chapter}{Résumé}
@@ -50,7 +11,7 @@ Les centres opérationnels de sécurité (SOC) reçoivent chaque jour un volume 
 les analystes ne peuvent pas examiner avec la même profondeur. Chaque alerte exige de lire
 la règle qui l'a déclenchée, de rechercher les événements liés, de vérifier la réputation
 des indicateurs, de rattacher l'activité aux techniques MITRE ATT\&CK et de rédiger un
-ticket. Ce mémoire présente la conception, le développement et l'évaluation d'une
+ticket. Ce rapport présente la conception, le développement et l'évaluation d'une
 plateforme qui automatise ce travail de premier niveau autour du SIEM Wazuh, tout en
 laissant à l'analyste la décision finale.
 
@@ -90,7 +51,7 @@ l'IA, traçabilité.
 Security Operations Centers (SOCs) receive more alerts every day than analysts can examine
 in depth. Each alert requires reading the rule that fired, searching for related events,
 checking indicator reputation, mapping the activity to MITRE ATT\&CK techniques and writing
-a ticket. This thesis presents the design, implementation and evaluation of a platform
+a ticket. This report presents the design, implementation and evaluation of a platform
 that automates this first-level work around the Wazuh SIEM while leaving the final
 decision to the analyst.
 
@@ -124,13 +85,10 @@ hybrid search, threat intelligence, MITRE ATT\&CK, AI governance, auditability.
 % ------------------------------------------------------------- Listes
 \cleardoublepage
 \phantomsection\addcontentsline{toc}{chapter}{Table des matières}
-\tableofcontents
+{\singlespacing\tableofcontents}
 \cleardoublepage
 \phantomsection\addcontentsline{toc}{chapter}{Liste des figures}
-\listoffigures
-\cleardoublepage
-\phantomsection\addcontentsline{toc}{chapter}{Liste des tableaux}
-\listoftables
+{\singlespacing\listoffigures}
 
 % ------------------------------------------------------------- Abréviations
 \chapter*{Liste des abréviations}
@@ -146,22 +104,11 @@ API & \EN{Application Programming Interface}, interface de programmation\\
 ATT\&CK & \EN{Adversarial Tactics, Techniques, and Common Knowledge} (MITRE)\\
 BGE & \EN{BAAI General Embedding}, famille de modèles d'embeddings\\
 BM25 & \EN{Best Matching 25}, fonction de pondération lexicale probabiliste\\
-C2 & \EN{Command and Control}, infrastructure de commande et de contrôle\\
-CIA & \EN{Confidentiality, Integrity, Availability} (triade CID)\\
 CISA & \EN{Cybersecurity and Infrastructure Security Agency}\\
-CSF & \EN{Cybersecurity Framework} (NIST)\\
 CSRF & \EN{Cross-Site Request Forgery}, falsification de requête intersite\\
 CVE & \EN{Common Vulnerabilities and Exposures}\\
-CVSS & \EN{Common Vulnerability Scoring System}\\
-DFD & \EN{Data Flow Diagram}, diagramme de flux de données\\
-EDR & \EN{Endpoint Detection and Response}\\
-EF / ENF & Exigence fonctionnelle / exigence non fonctionnelle (cahier des charges)\\
 EV & Identifiant de preuve (\EN{evidence}) dans le modèle de preuves du projet\\
 GLPI & Gestionnaire libre de parc informatique (outil de gestion de services)\\
-GP / GT & Exigences de gouvernance des permissions / de traçabilité (cahier des charges)\\
-HMAC & \EN{Hash-based Message Authentication Code}\\
-HNSW & \EN{Hierarchical Navigable Small World}, index de plus proches voisins\\
-IDF & \EN{Inverse Document Frequency}\\
 IOC & \EN{Indicator of Compromise}, indicateur de compromission\\
 JSON & \EN{JavaScript Object Notation}\\
 JWKS & \EN{JSON Web Key Set}\\
@@ -170,23 +117,18 @@ KEV & \EN{Known Exploited Vulnerabilities} (catalogue de la CISA)\\
 LLM & \EN{Large Language Model}, grand modèle de langage\\
 MISP & \EN{Malware Information Sharing Platform}\\
 MRR & \EN{Mean Reciprocal Rank}, rang réciproque moyen\\
-nDCG & \EN{normalized Discounted Cumulative Gain}\\
 NIST & \EN{National Institute of Standards and Technology}\\
 NVD & \EN{National Vulnerability Database}\\
 OIDC & \EN{OpenID Connect}\\
 OWASP & \EN{Open Worldwide Application Security Project}\\
 RAG & \EN{Retrieval-Augmented Generation}, génération augmentée par récupération\\
-REST & \EN{Representational State Transfer}\\
 RRF & \EN{Reciprocal Rank Fusion}\\
 SIEM & \EN{Security Information and Event Management}\\
-SOAR & \EN{Security Orchestration, Automation and Response}\\
 SOC & \EN{Security Operations Center}, centre opérationnel de sécurité\\
 SSE & \EN{Server-Sent Events}\\
-SSO & \EN{Single Sign-On}, authentification unique\\
 STIX & \EN{Structured Threat Information Expression}\\
 TI & \EN{Threat Intelligence}, renseignement sur la menace\\
 TTP & \EN{Tactics, Techniques and Procedures}\\
-UML & \EN{Unified Modeling Language}\\
 VM & \EN{Virtual Machine}, machine virtuelle\\
 \bottomrule
 \end{longtable}

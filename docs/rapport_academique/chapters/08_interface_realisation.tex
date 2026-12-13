@@ -4,8 +4,8 @@
 \chapter{Réalisation et interface utilisateur}\label{chap:interface}
 
 % Capture d'écran réelle : \ecran[hauteur max]{fichier}{légende}{étiquette}{description de la source}
-\newcommand{\ecran}[5][0.40\textheight]{%
-  \begin{figure}[H]
+\newcommand{\ecran}[5][0.30\textheight]{%
+  \begin{figure}[!htbp]
   \centering
   \includegraphics[width=\linewidth,height=#1,keepaspectratio]{screenshots/#2}
   \caption{#3}\label{#4}
@@ -63,13 +63,11 @@ est le premier point de contrôle d'accès : aucune autre page n'est accessible 
 
 \section{Tableau de bord SOC}
 
-\ecran{02_centre_operations_vide.jpg}{Centre d'opérations avant l'arrivée des alertes}{fig:ecran-ops-vide}{compte \code{jdupont}}
-
 \ecran{03_centre_operations_incident.jpg}{Centre d'opérations après le rejeu du scénario S6}{fig:ecran-ops}{compte \code{jdupont}, après rejeu de S6}
 
 Le centre d'opérations est l'écran d'accueil. Sa partie supérieure matérialise la chaîne
 automatique par quatre compteurs reliés par des flèches : alertes Wazuh reçues, incidents
-corrélés, investigations IA, tickets SOC. La \cref{fig:ecran-ops-vide} montre l'état initial ; un
+corrélés, investigations IA, tickets SOC. Un
 sélecteur permet de rejouer un scénario du laboratoire, dont les alertes traversent la chaîne comme
 si Wazuh les avait envoyées. La \cref{fig:ecran-ops} montre le résultat du rejeu de S6 : 19 alertes
 reçues ont produit un incident, une investigation et un ticket, sans aucune intervention. La jauge
@@ -85,15 +83,13 @@ voit combien d'alertes sont arrivées, ce que la chaîne en a fait et ce qui res
 
 \section{Gestion des incidents}
 
-\ecran{04_incidents.jpg}{Tableau des incidents par étape}{fig:ecran-incidents}{compte \code{jdupont}}
-
-La page des incidents (\cref{fig:ecran-incidents}) présente les incidents sous forme de tableau à
+La page des incidents présente les incidents sous forme de tableau à
 colonnes (\emph{kanban}) correspondant à leur étape : regroupement, investigation IA, investigués
 (ticket ouvert, à traiter) et clos. Une vue en liste et une recherche par hôte, adresse, compte,
 règle ou technique sont disponibles. Cette organisation rend visible le cycle de vie d'un incident,
 de la corrélation des alertes jusqu'à la clôture par un analyste.
 
-\ecran[0.55\textheight]{05_incident_detail_haut.jpg}{Détail d'un incident : histoire de l'attaque, ticket et actions recommandées}{fig:ecran-incident-detail}{incident \code{INC-20261211-2ADF4C} (scénario S6)}
+\ecran[0.40\textheight]{05_incident_detail_haut.jpg}{Détail d'un incident : histoire de l'attaque, ticket et actions recommandées}{fig:ecran-incident-detail}{incident \code{INC-20261211-2ADF4C} (scénario S6)}
 
 La page de détail d'un incident (\cref{fig:ecran-incident-detail}) rassemble toutes les
 informations nécessaires à la décision. L'en-tête rappelle le risque (100), le verdict (vrai
@@ -118,19 +114,12 @@ actions de l'analyste.
 
 \section{Détails des investigations}
 
-\ecran{10_investigations.jpg}{Liste des investigations}{fig:ecran-investigations}{compte \code{jdupont}}
-
-La liste des investigations (\cref{fig:ecran-investigations}) affiche, pour chaque enquête, l'alerte
-d'origine, le statut, le verdict, le niveau d'autonomie, l'analyste, le nombre d'appels et la
-durée. On y distingue les deux modes de lancement : l'investigation \code{\ldots-05c2ec} a été
-lancée par la chaîne automatique au nom du compte de service \code{soc-duty} au niveau N2 ;
-l'investigation \code{\ldots-f71ff5} (scénario S1) a été lancée manuellement par \code{jdupont} au
-niveau N1 et attendait, au moment de la capture, la validation d'une demande d'approbation.
-
-La page de détail d'une investigation comporte six onglets, présentés ci-après sur
+Chaque investigation, qu'elle soit lancée par la chaîne automatique (compte de service \code{soc-duty}) ou
+manuellement par un analyste, dispose d'une page de détail à six onglets (suivi, observables,
+chronologie, ATT\&CK, rapport, traçabilité). Les trois principaux sont présentés ci-après sur
 l'investigation S1 terminée.
 
-\ecran[0.55\textheight]{11_investigation_suivi_haut.jpg}{Suivi en direct d'une investigation : plan, appels d'outils et hypothèses}{fig:ecran-suivi}{investigation \code{INV-20261211-132104-f71ff5} (scénario S1, niveau N1)}
+\ecran[0.40\textheight]{11_investigation_suivi_haut.jpg}{Suivi en direct d'une investigation : plan, appels d'outils et hypothèses}{fig:ecran-suivi}{investigation \code{INV-20261211-132104-f71ff5} (scénario S1, niveau N1)}
 
 \paragraph{Suivi en direct.} L'onglet de suivi (\cref{fig:ecran-suivi}) expose le raisonnement de
 l'agent en trois colonnes. Le \emph{plan d'investigation} liste les étapes (lire la règle Wazuh,
@@ -145,33 +134,7 @@ montrent la consommation des budgets (18/36 étapes, 17/55 appels, 77k/120k jeto
 Pour le moteur hors ligne, les jetons sont \emph{estimés} (un jeton pour quatre caractères) et non
 mesurés par un tokenizer.
 
-\ecran[0.50\textheight]{11b_investigation_observables_haut.jpg}{Observables extraits et leur enrichissement}{fig:ecran-observables}{investigation S1}
-
-\paragraph{Observables.} Cet onglet (\cref{fig:ecran-observables}) regroupe les observables par
-type (adresses IP, domaines, URL, empreintes) avec leur première observation, leurs preuves et leur
-enrichissement par MISP, VirusTotal et AbuseIPDB. La colonne \emph{exposition} matérialise la règle
-GP-08 : le domaine \code{intranet.lab.local} est marqué \enquote{interne (GP-08)} et n'a pas été
-soumis à la TI externe, alors que l'URL publique a été \enquote{exposée à la TI}. Les réponses de TI
-visibles ici sont celles du backend simulé, et non de services réels.
-
-\ecran{11c_investigation_chronologie.jpg}{Chronologie argumentée d'une investigation}{fig:ecran-chronologie}{investigation S1}
-
-\paragraph{Chronologie.} La chronologie argumentée (\cref{fig:ecran-chronologie}) distingue
-visuellement les faits \emph{observés}, les déductions (\emph{inférés}) et les \emph{hypothèses},
-chacun avec sa confiance et ses preuves. La dernière entrée est une hypothèse sans preuve
-(\enquote{aucune persistance observée dans la fenêtre analysée}), affichée avec une confiance de
-30~\% et la mention \enquote{Aucune preuve} : c'est le résultat visible de la règle du validateur qui
-rétrograde en hypothèse toute affirmation non étayée.
-
-\ecran{12_investigation_attack.jpg}{Matrice MITRE ATT\&CK des techniques rattachées}{fig:ecran-attack}{investigation S1}
-
-\paragraph{ATT\&CK.} La matrice (\cref{fig:ecran-attack}) positionne les techniques rattachées dans
-les tactiques de la version d'ATT\&CK chargée (\code{enterprise-attack@2026-11-04}), avec un code
-de confiance. Elle montre ici T1059.001 (exécution), T1027.010 (dans la tactique \emph{Stealth}, qui
-remplace \emph{Defense Evasion} dans cette version), et T1071.001, T1071 et T1105 (commande et
-contrôle). L'ordre des colonnes provient des données MITRE et non d'une liste écrite dans le code.
-
-\ecran[0.55\textheight]{13_investigation_rapport_haut.jpg}{Rapport d'investigation}{fig:ecran-rapport}{investigation S1}
+\ecran[0.40\textheight]{13_investigation_rapport_haut.jpg}{Rapport d'investigation}{fig:ecran-rapport}{investigation S1}
 
 \paragraph{Rapport.} Le rapport (\cref{fig:ecran-rapport}) reprend la structure validée : verdict,
 gravité, confiance, risque, taux d'ancrage, critère d'arrêt, contexte, résumé, chronologie avec
@@ -179,14 +142,6 @@ preuves, techniques avec la justification du fragment ATT\&CK (par exemple
 \code{T1027.010\#3}), indicateurs, recommandations et limites. Il peut être exporté en Markdown ou
 imprimé en PDF. Sa caractéristique principale est que chaque affirmation renvoie à des preuves
 cliquables.
-
-\ecran[0.55\textheight]{14_investigation_tracabilite_haut.jpg}{Traçabilité d'une investigation}{fig:ecran-tracabilite}{investigation S1}
-
-\paragraph{Traçabilité.} L'onglet de traçabilité (\cref{fig:ecran-tracabilite}) affiche les versions
-enregistrées pour l'investigation (modèle \code{offline/rules-baseline-1.0}, prompt système v1.2,
-politique \code{policy.yaml} v1.0, connecteurs), chacune avec son empreinte, puis les 60 entrées
-d'audit de l'enquête. C'est l'écran qui permet de reproduire ou d'auditer une investigation :
-on sait exactement quel modèle, quelles instructions et quelle politique ont produit le rapport.
 
 \section{Gestion des tickets}
 
@@ -203,37 +158,11 @@ les captures \avalider[création de tickets dans un GLPI réel]. Il n'existe pas
 ticket : le ticket est consulté et annoté depuis la page de l'incident
 (\cref{fig:ecran-incident-detail}).
 
-\section{Gestion des approbations}
-
-\ecran{09_approbations.jpg}{File et historique des approbations}{fig:ecran-approbations}{compte \code{jdupont}}
-
-La page des approbations (\cref{fig:ecran-approbations}) présente les demandes en attente et
-l'historique des décisions. On y voit trois demandes \code{ti\_lookup} (classe \emph{lecture
-externe}) de l'investigation S1, lancée au niveau N1, approuvées par \code{jdupont} avec leur motif
-et leur horodatage. Ces demandes illustrent concrètement le niveau N1 : les lectures internes
-s'exécutent librement, mais toute requête vers un service externe attend la décision d'un analyste.
-Un badge dans la barre latérale signale le nombre de demandes en attente.
-
-\section{Visualisation des alertes}
-
-\ecran{08_alertes.jpg}{File des alertes Wazuh}{fig:ecran-alertes}{compte \code{jdupont}}
-
-La file des alertes (\cref{fig:ecran-alertes}) affiche les alertes reçues par le webhook, relevées
-dans l'indexeur ou ajoutées par un analyste, avec leur horodatage, leur niveau, la règle, la
-description, l'hôte, le statut et l'investigation associée. On y reconnaît les alertes du scénario
-S6 : échecs d'authentification (règles 5760, 5763), connexion réussie (5715), ouverture de session
-PAM (5501), commandes auditées (80792), téléchargement vers un répertoire temporaire (100240),
-modification de la crontab (100241) et exécution de \code{pkexec} (100242, CVE-2021-4034). Les
-boutons permettent de synchroniser l'indexeur, d'ajouter une alerte au format JSON ou de lancer
-manuellement une investigation.
-
 \section{Base de connaissances}
 
-\ecran{17_base_connaissances.jpg}{État de la base de connaissances}{fig:ecran-kb}{compte \code{jdupont}}
+\ecran[0.40\textheight]{17b_recherche_hybride_haut.jpg}{Recherche hybride dans la base de connaissances}{fig:ecran-recherche}{requête \enquote{sshd brute force non existent user}}
 
-\ecran[0.55\textheight]{17b_recherche_hybride_haut.jpg}{Recherche hybride dans la base de connaissances}{fig:ecran-recherche}{requête \enquote{sshd brute force non existent user}}
-
-L'écran de la base de connaissances (\cref{fig:ecran-kb}) affiche l'état de l'index (prêt, encodeur
+L'écran de la base de connaissances affiche l'état de l'index (prêt, encodeur
 \code{fastembed:BAAI/bge-small-en-v1.5} en 384 dimensions, reranker
 \code{cross-encoder:Xenova/ms-marco-MiniLM-L-6-v2}) et le volume de chaque collection
 (15\,827 documents). Quatre onglets donnent accès à la recherche hybride, au contexte d'une alerte,
@@ -242,41 +171,6 @@ pour la requête \enquote{sshd brute force non existent user}, 12 résultats ont
 3\,066~ms, le premier étant la règle Wazuh 5712. Chaque résultat affiche sa source, son type, ses
 techniques et, surtout, son rang dense, son rang BM25, son score RRF et son score de reranking, ce
 qui rend la recherche explicable : l'analyste comprend pourquoi un document est classé en tête.
-
-\ecran{17c_contexte_alerte.jpg}{Onglet de contexte d'une alerte}{fig:ecran-contexte}{compte \code{jdupont}}
-
-L'onglet \enquote{Contexte d'une alerte} (\cref{fig:ecran-contexte}) applique la récupération guidée
-par l'alerte (\cref{chap:rag}) à une alerte de la file et rappelle la stratégie utilisée. La capture
-le montre avant sélection d'une alerte.
-
-\section{Corrélation}
-
-\ecran{15_correlation.jpg}{Écran de corrélation des alertes}{fig:ecran-correlation}{compte \code{jdupont}}
-
-L'écran de corrélation (\cref{fig:ecran-correlation}) permet de lancer une corrélation autour d'une
-alerte, dans une fenêtre réglable, et liste les corrélations enregistrées. On y voit la corrélation
-\code{COR-19d65d5250} : séquence \code{ssh\_bruteforce\_compromise}, score 100/100, statut
-\enquote{vérifiée}, 19 alertes sur \code{ubu-srv01}. Le texte d'introduction rappelle qu'une séquence
-ne prouve pas à elle seule une compromission.
-
-\section{Indicateurs et évaluation}
-
-\ecran{16_indicateurs.jpg}{Indicateurs de fonctionnement}{fig:ecran-indicateurs}{compte \code{jdupont}}
-
-La page des indicateurs (\cref{fig:ecran-indicateurs}) agrège l'activité : alertes à traiter,
-investigations en cours, en attente de validation et terminées, durée moyenne (12~s), appels
-d'outils moyens (24), actions bloquées par la passerelle (0), injections détectées (0), répartition
-des verdicts et état des connecteurs avec leur latence. Elle sert au pilotage du SOC et à la
-détection d'un dysfonctionnement (connecteur indisponible, file d'alertes qui grossit).
-
-\ecran[0.55\textheight]{21_evaluation_haut.jpg}{Campagne d'évaluation sur les scénarios du laboratoire}{fig:ecran-evaluation}{compte \code{mmanager}, campagne \code{EVAL-20261211-132104-fae6}}
-
-La page d'évaluation (\cref{fig:ecran-evaluation}) permet de lancer une campagne sur les scénarios du
-laboratoire, dans une base séparée, et d'en afficher les résultats par scénario. Ces résultats sont
-analysés au \cref{chap:evaluation}. On relève une incohérence de libellé : le texte d'introduction
-mentionne des scénarios \enquote{Atomic Red Team}, alors que les scénarios exécutés sont des
-alertes simulées construites par le projet (\fichier{lab/scenarios/build\_scenarios.py}), et non des tests
-Atomic Red Team exécutés sur une machine.
 
 \section{Journal d'audit}
 
@@ -293,45 +187,6 @@ l'approbation de l'analyste}), un appel \code{misp\_lookup} autorisé automatiqu
 une déconnexion et une ouverture de session Keycloak. La vérification côté navigateur apporte une
 garantie supplémentaire : un serveur compromis qui mentirait sur le résultat de sa vérification
 serait contredit par le calcul local.
-
-\section{Politique et paramètres}
-
-\ecran{18_politique.jpg}{Politique et permissions effectivement chargées}{fig:ecran-politique}{compte \code{jdupont}}
-
-\ecran{19_parametres.jpg}{Paramètres du service et état des connecteurs}{fig:ecran-parametres}{compte \code{jdupont}}
-
-La page de politique (\cref{fig:ecran-politique}), en lecture seule, affiche la politique réellement
-chargée par le service : fichier, version, empreinte SHA-256, niveaux maximal et par défaut,
-budgets, sources externes autorisées, domaines internes, et une matrice croisant les niveaux
-d'autonomie et les classes de risque. Elle rappelle le rôle de l'utilisateur et ses outils. La page
-des paramètres (\cref{fig:ecran-parametres}) présente l'état du service (sources, base de données,
-version ATT\&CK, politique, mode d'authentification, realm Keycloak), le modèle de langage utilisé et
-un test des connecteurs. Ces deux écrans servent la transparence : un analyste ou un auditeur peut
-vérifier les règles qui s'appliquent sans lire les fichiers de configuration.
-
-\section{Notifications et temps réel}
-
-Toutes les pages se mettent à jour sans rechargement. Le serveur publie un flux Server-Sent Events
-\autocite{whatwgsse} (\fichier{app/live.py}) qui annonce chaque changement (nouvelle alerte,
-incident, étape de l'agent, approbation, ticket, entrée d'audit) ; le client invalide alors les
-requêtes concernées, avec un regroupement de 250~ms pour absorber les rafales, et revient à une
-interrogation périodique toutes les 10~s si le flux est interrompu. Un indicateur \enquote{Temps
-réel} dans la barre supérieure montre l'état de la connexion, et une cloche, qui renvoie à la
-file des approbations, apparaît dès qu'une demande d'approbation est en attente. Le fil \enquote{En direct} du
-centre d'opérations (\cref{fig:ecran-ops}) en est la manifestation la plus visible. Le mécanisme est
-détaillé au \cref{chap:developpement} ; sa latence n'a pas été mesurée de façon instrumentée.
-
-\section{Technologies frontend}
-
-L'interface est développée en TypeScript avec React~18 \autocite{reactdocs}, construite par Vite et
-routée par TanStack Router (routage typé, à base de fichiers). Les échanges avec l'API sont gérés par
-TanStack Query, qui assure la mise en cache, l'invalidation déclenchée par le flux SSE et les
-nouvelles tentatives. Les composants d'interface s'appuient sur les primitives accessibles de Radix
-UI (boîtes de dialogue, onglets, listes de sélection, info-bulles), stylées avec Tailwind CSS~4 ;
-les icônes proviennent de Lucide, les graphiques de Recharts et les notifications de Sonner. Les
-tests unitaires utilisent Vitest et les parcours de bout en bout Playwright \autocite{playwrightdocs}.
-L'application compilée est servie par FastAPI depuis \fichier{app/static}, ce qui évite un serveur
-web distinct et toute configuration CORS en production.
 
 \section{Conclusion}
 

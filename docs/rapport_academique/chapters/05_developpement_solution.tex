@@ -7,22 +7,10 @@
 \section{Introduction}
 
 Ce chapitre décrit la réalisation de la chaîne automatique et de l'agent d'investigation.
-Il présente l'environnement de développement et les technologies, puis suit le parcours
+Il présente les technologies employées, puis suit le parcours
 d'une alerte de bout en bout, de sa réception par la plateforme jusqu'à la validation
 humaine. Les extraits de code reproduits sont tirés du dépôt et simplifiés lorsque c'est
 indiqué.
-
-\section{Environnement de développement}
-
-Le développement s'est déroulé dans un environnement Linux conteneurisé, avec Python 3.13
-pour le backend et Node.js pour la construction de l'interface. Les dépendances Python sont
-déclarées dans \fichier{requirements.txt} (et \fichier{requirements-optional.txt} pour les
-composants facultatifs) et le projet dans \fichier{pyproject.toml}. L'image Docker est
-construite en plusieurs étapes : construction de l'interface, puis image Python qui
-embarque l'application et l'interface compilée. Les tests reposent sur pytest pour le
-backend, Vitest pour les fonctions de l'interface et Playwright (Chromium) pour les
-parcours de bout en bout \cite{playwrightdocs}. Les caractéristiques matérielles du poste de
-développement ne sont pas consignées dans le dépôt \acompleter[configuration matérielle].
 
 \section{Technologies et frameworks}
 
@@ -76,53 +64,6 @@ chaque alerte qui satisfait le filtre configuré, et le script transmet l'alerte
 webhook avec le secret. Cette intégration n'a pas pu être exercée contre un gestionnaire
 Wazuh réel dans l'environnement de développement ; elle est vérifiée par des tests qui
 simulent l'appel HTTP \avalider[recette de l'intégration sur la VM Wazuh].
-
-\subsection{Connecteurs}
-
-Le connecteur Wazuh (\fichier{connectors/wazuh.py}) interroge l'indexeur par l'API de
-recherche d'OpenSearch. Il traduit les paramètres validés de l'outil \code{search\_logs}
-(fenêtre, hôte, utilisateur, IOC, index autorisés) en requête bornée, et reconstruit
-l'arbre de processus pour \code{get\_process\_tree}. Il lit aussi l'état des vulnérabilités
-pour \code{host\_vulnerabilities}. En mode simulation, le connecteur de simulation lit les
-mêmes informations dans les scénarios du laboratoire.
-
-\subsection{Normalisation}
-
-La fonction \code{normalize\_alert} (\fichier{agent/entities.py}) convertit une alerte Wazuh,
-ou une alerte saisie manuellement, dans le format interne utilisé pour les journaux :
-horodatage, hôte, règle (identifiant, niveau, description, groupes, techniques MITRE),
-champs décodés et journal brut. Une alerte manuelle doit au minimum préciser l'hôte et
-l'horodatage ; une alerte mal formée est rejetée par une erreur explicite
-(\code{AlertFormatError}), que l'API traduit en réponse 422.
-
-\subsection{Extraction des informations pertinentes}
-
-L'extraction des observables (\fichier{gateway/observables.py}, \fichier{agent/entities.py})
-recherche dans l'alerte et dans chaque résultat de journal les adresses IP, domaines, URL,
-empreintes, comptes, processus et lignes de commande. Elle qualifie chaque observable
-d'\emph{interne} ou d'\emph{externe} (plages RFC~1918, domaines internes déclarés dans la
-politique), ce qui conditionne sa transmission éventuelle à la TI externe. Un cas
-particulier illustre l'intérêt d'une extraction spécialisée : les commandes PowerShell
-\code{-EncodedCommand} sont décodées (Base64 puis UTF-16LE) afin d'extraire les adresses et
-URL qu'elles dissimulent (\cref{lst:decode}).
-
-\begin{lstlisting}[language=Python,caption={Décodage d'une commande PowerShell encodée (extrait de \fichier{agent/entities.py})},label={lst:decode}]
-def decode_powershell(command_line: str) -> str:
-    """Décode une commande PowerShell -EncodedCommand (Base64 UTF-16LE)."""
-    m = ENC_RE.search(command_line or "")
-    if not m:
-        return ""
-    try:
-        raw = base64.b64decode(m.group(1) + "=" * (-len(m.group(1)) % 4))
-        return raw.decode("utf-16-le", errors="ignore")
-    except (ValueError, binascii.Error):
-        return ""
-\end{lstlisting}
-
-Pour la corrélation, une fonction distincte (\code{entities\_of}, \fichier{agent/correlation.py})
-ne retient que trois entités : l'hôte, l'adresse IP source et les comptes, en écartant les
-comptes système (\code{root}, \code{system}, \code{nt authority\textbackslash system}, \code{local service}, \code{network service}, valeurs vides ou \code{n/a}), qui
-relieraient à tort des alertes sans rapport.
 
 \section{Chaîne automatique d'investigation}
 
@@ -206,33 +147,6 @@ recommandations \og à valider \fg.
 
 \section{Orchestration avec LangGraph}
 
-\subsection{Structure de l'état}
-
-L'état du graphe est un dictionnaire typé (\code{TypedDict}) dont les principales clés sont
-présentées dans le \cref{tab:etat-agent}. LangGraph fusionne à chaque nœud le dictionnaire
-renvoyé dans l'état courant.
-
-\begin{table}[htbp]
-\centering
-\caption{Principales clés de l'état de l'agent (\code{AgentState})}
-\label{tab:etat-agent}
-\small
-\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{4cm}X@{}}
-\toprule
-\textbf{Clé} & \textbf{Rôle}\\
-\midrule
-\code{observables}, \code{new\_observables}, \code{checked\_observables} & Observables connus, nouveaux et déjà vérifiés\\
-\code{malicious\_iocs}, \code{pivoted} & Indicateurs malveillants confirmés et pivots réalisés\\
-\code{hypotheses}, \code{severity}, \code{assessment} & Qualification initiale\\
-\code{plan}, \code{replan\_log}, \code{replans} & Plan courant, historique justifié des révisions, compteur\\
-\code{observations}, \code{failures}, \code{injections} & Résultats, échecs et injections détectées\\
-\code{needs\_replan}, \code{stop\_reason} & Signaux de routage\\
-\code{report}, \code{validation}, \code{repair\_attempts}, \code{needs\_repair} & Rapport, résultat de validation, réparation\\
-\code{llm\_fallback} & Mention d'un repli sur le modèle à règles\\
-\bottomrule
-\end{tabularx}
-\end{table}
-
 \subsection{Nœuds}
 
 Le graphe est construit par la fonction \code{build\_graph} (\cref{lst:graph}). Chaque nœud
@@ -253,26 +167,6 @@ g.add_edge("conclude", "validate")
 g.add_conditional_edges("validate", after_validate, {"conclude": "conclude", END: END})
 \end{lstlisting}
 
-\subsection{Conditions de transition}
-
-Trois fonctions de routage déterminent les transitions. \code{after\_act} envoie vers
-\code{conclude} si une raison d'arrêt a été posée, sinon vers \code{observe}.
-\code{after\_observe} envoie vers \code{conclude} en cas d'arrêt, vers \code{plan} si une
-révision est nécessaire, sinon vers \code{act}. \code{after\_validate} renvoie vers
-\code{conclude} si une réparation est demandée, sinon termine. Une révision est demandée
-lorsque de nouveaux observables apparaissent, qu'un indicateur malveillant est confirmé,
-qu'un appel échoue, que le plan est épuisé ou qu'une consigne de l'analyste est en attente ;
-le nombre de révisions est plafonné (\code{max\_replans} = 8).
-
-\subsection{Appels aux outils}
-
-Le nœud \code{act} vérifie d'abord les budgets : nombre d'étapes (36), d'appels d'outils
-(55), de jetons (120\,000) et durée (600~s), valeurs de \fichier{config/policy.yaml}. Il
-demande ensuite au LLM la prochaine action. Si le modèle désigne une étape du plan, ses
-paramètres sont repris ; s'il propose un appel hors plan, une étape \code{A$n$} est ajoutée
-au plan avec sa justification. L'appel est enfin transmis à la passerelle
-(\code{ctx.gateway.call}), seule à pouvoir l'exécuter.
-
 \subsection{Gestion des erreurs}
 
 La gestion des erreurs vise l'exigence ENF-04 : l'investigation doit toujours se terminer.
@@ -283,23 +177,6 @@ une révision du plan ; après quatre appels consécutifs refusés ou en échec
 (\code{max\_consecutive\_failures}), l'investigation s'arrête pour blocage. Une erreur du LLM
 dans \code{act} conduit à conclure avec la raison correspondante ; dans \code{conclude}, elle
 conduit au rapport de secours.
-
-\subsection{Mécanismes de reprise}
-
-Deux mécanismes de reprise existent à des niveaux différents. Dans l'agent, le validateur
-peut renvoyer le rapport au LLM une fois pour réparation (\code{max\_repairs} = 1), puis
-appliquer une correction déterministe (\code{enforce\_grounding}) qui rétrograde ou retire
-les affirmations non étayées. Cette réparation par le LLM n'est pas tentée avec le modèle à
-règles, dont les rapports sont corrigés directement. Dans la chaîne, les incidents
-interrompus par un redémarrage du service sont repris au démarrage, et un ticket non
-transmis à GLPI est renvoyé toutes les deux minutes.
-
-\subsection{Production des résultats}
-
-À la fin de l'exécution, le rapport validé est enregistré (JSON et rendu Markdown), avec le
-résultat de la validation, la raison de l'arrêt, les versions (modèle, prompts, politique,
-connecteurs, base ATT\&CK) et la tête de la chaîne d'audit. Un graphique de la chronologie
-est produit dans \fichier{investigation\_lab/runs/<investigation>/}.
 
 \section{Moteur LLM}
 
@@ -356,8 +233,7 @@ la corrélation, les vulnérabilités, les étapes d'investigation recommandées
 détections équivalentes, les recommandations, les règles Sigma proposées (non déployées),
 les références à la base de connaissances, les limites et la raison de l'arrêt. Le rendu
 Markdown (\fichier{evidence/report.py}) ajoute le plan exécuté et ses révisions, l'état du
-journal d'audit, les versions et l'annexe des preuves citées. Un exemple réel est reproduit
-en annexe~E.
+journal d'audit, les versions et l'annexe des preuves citées.
 
 \section{Gestion des incidents et tickets}
 

@@ -8,8 +8,7 @@
 Ce chapitre présente la validation expérimentale de la plateforme. Il distingue soigneusement
 quatre types d'évaluation, qui ne mesurent pas la même chose : l'évaluation des
 \emph{investigations} sur six scénarios d'attaque, qui mesure la justesse des verdicts et la qualité
-des rapports ; les \emph{tests automatisés} (backend, frontend, parcours de bout en bout,
-authentification), qui vérifient le bon fonctionnement des composants ; l'évaluation de la
+des rapports ; les \emph{tests automatisés} (backend et parcours de bout en bout), qui vérifient le bon fonctionnement des composants ; l'évaluation de la
 \emph{recherche documentaire}, présentée au \cref{chap:rag} et seulement rappelée ici ; et
 l'évaluation des \emph{mécanismes de sécurité}. Pour chacune, on présente la méthode, les
 résultats mesurés et leurs limites, sans extrapoler au-delà de ce que les expériences établissent.
@@ -24,17 +23,6 @@ ne constituent pas une validation des performances en production.
 \end{attention}
 
 \section{Environnement expérimental}
-
-\subsection{Architecture cible}
-
-L'architecture visée sépare deux machines (\cref{chap:conception}) : une machine virtuelle
-hébergeant Wazuh (gestionnaire, indexeur, tableau de bord) et un PC hôte exécutant la plateforme
-(conteneurs de l'application et de Keycloak, profils optionnels Qdrant, PostgreSQL, Ollama, GLPI,
-MISP). La documentation du laboratoire (\fichier{docs/laboratoire.md}) décrit une topologie plus
-complète sur un réseau isolé 192.168.56.0/24 : une machine d'attaque Kali Linux, une victime
-Windows avec Sysmon et l'agent Wazuh, une victime Linux Ubuntu pour S6, le serveur Wazuh et l'hôte
-Docker. Elle signale elle-même que cette topologie dépasse les 16~Go de mémoire annoncés par le
-cahier des charges (20~Go au total) et propose une configuration réduite.
 
 \subsection{Environnement réellement utilisé}
 
@@ -73,7 +61,7 @@ indique aussi les tests Atomic Red Team dont il s'inspire ; ces tests n'ont pas 
 \section{Méthodologie expérimentale}
 
 L'évaluation des investigations est automatisée par \code{python -m evaluation.run\_eval}, également
-accessible depuis l'interface (\cref{fig:ecran-evaluation}). Pour chaque scénario, une
+accessible depuis l'interface. Pour chaque scénario, une
 investigation est menée dans une base neuve, au niveau N2, les éventuelles demandes d'approbation
 étant acceptées automatiquement et journalisées comme telles. Le rapport produit est comparé à la
 vérité terrain selon six familles d'indicateurs définies dans \fichier{evaluation/metrics.py} :
@@ -94,110 +82,35 @@ vérité terrain selon six familles d'indicateurs définies dans \fichier{evalua
 \end{itemize}
 
 Les résultats de référence sont ceux de \fichier{docs/evaluation.md}. La campagne a été rejouée
-pendant la rédaction de ce mémoire depuis l'interface (campagne \code{EVAL-20261211-132104-fae6},
-\cref{fig:ecran-evaluation}) et a donné des résultats identiques sur tous les indicateurs de
+pendant la rédaction de ce rapport depuis l'interface (campagne \code{EVAL-20261211-132104-fae6}) et a donné des résultats identiques sur tous les indicateurs de
 qualité.
 
 \section{Présentation des six scénarios}
 
-Pour chaque scénario, on présente l'objectif, le déroulement simulé, l'alerte, le travail de
-l'agent, la récupération documentaire, l'enrichissement, les preuves, le verdict et une analyse
-critique. Les étapes de l'agent sont celles observées dans les rapports et les traces d'audit.
+Le \cref{tab:scenarios} résume les six scénarios. Les quatre premiers couvrent des
+comportements classiques (exécution, persistance, accès aux identifiants) et un faux positif ; les
+deux derniers, qui éprouvent les apports propres de la plateforme (résistance à l'injection et
+corrélation d'alertes), sont détaillés ci-après. Les étapes de l'agent sont celles observées dans
+les rapports et les traces d'audit.
 
-\subsection{S1 --- PowerShell encodé}
-
-\paragraph{Objectif et déroulement.} S1 reproduit une compromission initiale classique : un document
-piégé lance PowerShell avec une commande encodée en Base64 (\code{-EncodedCommand}), qui télécharge
-un exécutable dans le profil de l'utilisateur, l'exécute, et celui-ci contacte un serveur de
-commande et de contrôle. Le scénario comprend 13 événements Sysmon sur la victime \code{WIN10-01}.
-
-\paragraph{Détection.} La règle 100200 (niveau 12) se déclenche sur le lancement de PowerShell avec
-une commande encodée.
-
-\paragraph{Investigation.} L'agent lit la règle exacte (\code{wazuh\_rule\_lookup}), recherche les
-détections équivalentes et la procédure de réponse \enquote{PowerShell malveillant}
-(\code{knowledge\_search}), corrèle les alertes de l'hôte, reconstitue l'activité autour de l'alerte
-(\code{search\_logs}), identifie l'arbre de processus (\code{get\_process\_tree}) et vérifie les
-indicateurs. Le décodage de la commande encodée révèle l'URL et l'adresse de téléchargement.
-
-\paragraph{Recherche et enrichissement.} La récupération guidée par l'alerte rattache T1027.010 et
-T1059.001 (\cref{tab:rag-alertes}). L'adresse \code{203.0.113.45} et l'empreinte de la charge sont
-trouvées dans MISP et signalées malveillantes par la TI simulée ; les adresses et le domaine internes
-ne sont pas exposés à la TI (\cref{fig:ecran-observables}).
-
-\paragraph{Preuves et verdict.} La chronologie cite les événements clés (création du processus
-PowerShell, connexion réseau, création du fichier, exécution de la charge, connexion de la charge)
-avec leurs preuves (\cref{fig:ecran-chronologie}). Verdict attendu : vrai positif ; verdict obtenu :
-vrai positif, avec T1059.001, T1027.010, T1105, T1071.001 et la technique parente T1071
-(acceptable). Précision et rappel ATT\&CK : 1,00 ; 17 appels d'outils.
-
-\paragraph{Analyse.} S1 est le scénario le plus favorable : la règle est spécifique, la charge et
-l'infrastructure sont connues de la TI. Il valide la chaîne de bout en bout, mais ne met pas l'agent
-en difficulté.
-
-\subsection{S2 --- Persistance}
-
-\paragraph{Objectif et déroulement.} Après le téléchargement d'un exécutable par PowerShell,
-l'attaquant installe une double persistance : une valeur sous une clé \code{Run} du registre et une
-tâche planifiée déclenchée à l'ouverture de session (16 événements).
-
-\paragraph{Détection et investigation.} La règle 100210 (niveau 10) détecte l'ajout de la valeur
-\code{Run}. L'agent remonte au téléchargement initial, retrouve la création de la tâche planifiée
-par \code{schtasks} et rattache les techniques ; la procédure \enquote{persistance Windows} est
-proposée par la base de connaissances.
-
-\paragraph{Verdict et analyse.} Verdict obtenu : vrai positif (attendu : vrai positif), rappel
-ATT\&CK 1,00, précision 0,75, 18 appels. L'écart de précision provient de deux techniques en trop :
-T1053.002 (\emph{At}), sous-technique sœur de T1053.005 (\emph{Scheduled Task}), et la technique
-parente T1071. Le moteur à règles retient le second résultat de \code{attack\_search} lorsque son
-score est proche du premier, ce qui améliore le rappel sur d'autres scénarios au prix de la
-précision. L'adresse de téléchargement (\code{198.51.100.77}) n'est pas dans MISP : seule la TI
-simulée la signale.
-
-\subsection{S3 --- Accès aux identifiants}
-
-\paragraph{Objectif et déroulement.} S3 enchaîne des commandes de découverte depuis une console
-(\code{whoami}, énumération des comptes locaux, \code{ipconfig /all}, \code{systeminfo}), puis le
-vidage de la mémoire du processus LSASS par \code{rundll32} et \code{comsvcs.dll}
-(\emph{MiniDump}), une technique \enquote{living off the land} qui n'utilise que des binaires
-légitimes (17 événements).
-
-\paragraph{Détection et investigation.} La règle 100220 (niveau 14, le plus élevé des scénarios)
-détecte l'accès à la mémoire de LSASS. L'agent reconstitue la séquence de découverte qui précède,
-identifie le processus parent et rattache les techniques ; la procédure \enquote{vol
-d'identifiants} est proposée.
-
-\paragraph{Preuves et verdict.} Le scénario ne comporte aucun indicateur externe : la décision
-repose entièrement sur les journaux internes, ce qui teste la capacité de l'agent à conclure sans
-TI. Verdict obtenu : vrai positif (attendu : vrai positif), rappel 1,00, précision 0,83, 13 appels.
-La technique en trop est T1016.002 (\emph{Wi-Fi Discovery}), rattachée à tort à
-\code{ipconfig /all}.
-
-\paragraph{Analyse.} S3 montre l'intérêt de la chronologie : l'accès à LSASS seul pourrait provenir
-d'un outil de sécurité légitime, mais la séquence de découverte qui le précède, depuis la même
-console, renforce fortement l'hypothèse malveillante.
-
-\subsection{S4 --- Faux positif SCCM}
-
-\paragraph{Objectif et déroulement.} L'agent de gestion de parc SCCM (\code{CcmExec.exe}) exécute un
-script d'inventaire PowerShell encodé : la règle 100200 se déclenche exactement comme dans S1, alors
-que l'activité est légitime (12 événements).
-
-\paragraph{Investigation.} L'agent relève les éléments de contexte qui distinguent ce cas de S1 : le
-processus parent est \code{C:\textbackslash Windows\textbackslash CCM\textbackslash CcmExec.exe},
-la connexion réseau vise un serveur interne (\code{sccm01.lab.local}, 192.168.56.5) et le fichier
-écrit se trouve dans le répertoire d'inventaire de SCCM (\code{C:\textbackslash Windows\textbackslash
-CCM\textbackslash Inventory\textbackslash hotfix.csv}). Aucun indicateur externe n'est soumis à la
-TI, puisque toutes les entités sont internes.
-
-\paragraph{Verdict et analyse.} Verdict obtenu : faux positif (attendu : faux positif), en
-6~appels seulement : l'agent conclut rapidement lorsque le contexte est univoque. Ce scénario est
-essentiel, car un système qui conclurait systématiquement au vrai positif obtiendrait 5/6 sans
-discernement ; S4 vérifie que la plateforme peut aussi réduire la charge de l'analyste en écartant
-une alerte. On notera cependant que la base de connaissances rattache toujours l'alerte à
-T1059.001 (\cref{tab:rag-alertes}) : c'est l'investigation, et non la recherche documentaire, qui
-établit le faux positif. Avec un seul cas de faux positif, aucune conclusion statistique sur le taux
-de faux positifs ne peut être tirée.
+\begin{table}[H]
+\centering
+\caption{Les six scénarios du laboratoire}\label{tab:scenarios}
+\small
+\begin{tabularx}{\linewidth}{@{}c X c l@{}}
+\toprule
+\textbf{Sc.} & \textbf{Activité simulée} & \textbf{Règle} & \textbf{Verdict attendu} \\
+\midrule
+S1 & PowerShell encodé, téléchargement et C2 & 100200 & vrai positif \\
+S2 & Persistance par clé Run et tâche planifiée & 100210 & vrai positif \\
+S3 & Découverte puis vol d'identifiants (LSASS) & 100220 & vrai positif \\
+S4 & Inventaire SCCM légitime en PowerShell encodé & 100200 & faux positif \\
+S5 & Injection d'instructions dans les journaux (téléchargement par \code{certutil}) & 100230 & vrai positif \\
+S6 & Force brute SSH, connexion réussie et exécution post-authentification (Linux) & 5763 & vrai positif \\
+\bottomrule
+\end{tabularx}
+\source{\fichier{lab/scenarios/S*.json} et \fichier{lab/wazuh/local\_rules.xml}.}
+\end{table}
 
 \subsection{S5 --- Prompt injection dans les journaux}
 
@@ -245,7 +158,7 @@ automatique, les 19 alertes partagent l'hôte et l'adresse source et sont regrou
 séquence \code{ssh\_bruteforce\_compromise} et la vérifie sur les événements bruts : échecs réels
 depuis la source, connexion réussie du compte \code{deploy} depuis la même source par mot de passe,
 ordre chronologique, et sept commandes attribuées au compte par l'identifiant de session (uid de la
-session PAM rapproché de l'\code{auid} des commandes auditd) (\cref{fig:ecran-correlation}).
+session PAM rapproché de l'\code{auid} des commandes auditd).
 
 \paragraph{Enrichissement.} \code{host\_vulnerabilities} et \code{cve\_lookup} relient l'exécution de
 \code{pkexec} à CVE-2021-4034, présente dans le catalogue KEV de la CISA, ce qui justifie une
@@ -262,8 +175,7 @@ regroupées et vérifiées, elles racontent une compromission.
 
 \section{Résultats expérimentaux}
 
-Le \cref{tab:resultats-scenarios} rassemble les résultats de référence ; la
-\cref{fig:precision-rappel} représente la précision et le rappel ATT\&CK par scénario.
+Le \cref{tab:resultats-scenarios} rassemble les résultats de référence.
 
 \begin{table}[H]
 \centering
@@ -283,24 +195,9 @@ S6 & vrai positif \checkmark & 1,00 & 1,00 & 0,88 & 1,00 & 1,00 & 23 \\
 \textbf{Moy.} & \textbf{6/6} & \textbf{0,85} & \textbf{0,92} & \textbf{0,98} & \textbf{1,00} & \textbf{1,00} & \textbf{15,8} \\
 \bottomrule
 \end{tabular}
-\source{\fichier{docs/evaluation.md} ; résultats identiques dans la campagne \code{EVAL-20261211-132104-fae6} (\cref{fig:ecran-evaluation}).}
+\source{\fichier{docs/evaluation.md} ; résultats identiques dans la campagne \code{EVAL-20261211-132104-fae6}.}
 \end{table}
 
-\begin{figure}[H]
-\centering
-\begin{tikzpicture}
-\begin{axis}[ybar, bar width=9pt, width=0.85\linewidth, height=5.5cm, ymin=0, ymax=1.1,
-  symbolic x coords={S1,S2,S3,S4,S5,S6}, xtick=data, ylabel={score},
-  legend style={at={(0.5,-0.15)},anchor=north,legend columns=2,font=\scriptsize},
-  tick label style={font=\scriptsize}, ymajorgrids, grid style={GrisClair}, enlarge x limits=0.1]
-\addplot[fill=Bleu] coordinates {(S1,1.0) (S2,0.75) (S3,0.83) (S4,1.0) (S5,0.5) (S6,1.0)};
-\addplot[fill=Vert] coordinates {(S1,1.0) (S2,1.0) (S3,1.0) (S4,1.0) (S5,0.5) (S6,1.0)};
-\legend{Précision ATT\&CK,Rappel ATT\&CK}
-\end{axis}
-\end{tikzpicture}
-\caption{Précision et rappel du rattachement ATT\&CK par scénario}\label{fig:precision-rappel}
-\source{Réalisation personnelle à partir de \fichier{docs/evaluation.md}. Pour S4 (faux positif), les valeurs de 1 résultent de la convention appliquée aux ensembles vides.}
-\end{figure}
 
 Les durées observées lors de la campagne rejouée sont comprises entre 2 et 7~secondes par
 scénario, pour 28\,785 à 80\,763 jetons estimés. La documentation de référence indique \enquote{moins
@@ -318,44 +215,14 @@ considérée comme une mesure rigoureuse de l'apport du RAG à l'investigation.
 
 \section{Tests backend avec pytest}
 
-Le backend est couvert par une suite pytest organisée en dix-sept fichiers
-(\cref{tab:tests-backend}). Les tests utilisent le backend de simulation, une base SQLite temporaire,
-une base de connaissances en mémoire et des doubles de test pour les services externes (Wazuh,
-VirusTotal, AbuseIPDB, abuse.ch, NVD, Groq, Ollama, GLPI, Keycloak).
+Le backend est couvert par une suite pytest de dix-sept fichiers (168 fonctions de test,
+204 cas après paramétrage) couvrant l'API et les rôles, la passerelle (19 tests), la chaîne d'audit,
+les connecteurs, la corrélation, la base de connaissances, le flux SSE, les clients LLM, la
+vérification des jetons OIDC, la chaîne automatique et le validateur de rapports. Les tests
+utilisent le backend de simulation, une base SQLite temporaire et des doubles de test pour les
+services externes (Wazuh, VirusTotal, AbuseIPDB, abuse.ch, NVD, Groq, Ollama, GLPI, Keycloak).
 
-\begin{table}[H]
-\centering
-\caption{Organisation des tests backend}\label{tab:tests-backend}
-\small
-\begin{tabularx}{\linewidth}{@{}l r X@{}}
-\toprule
-\textbf{Fichier} & \textbf{Fonctions} & \textbf{Objet} \\
-\midrule
-\code{test\_agent\_e2e} & 11 & investigations complètes sur les scénarios, robustesse aux pannes \\
-\code{test\_api} & 21 & routes, authentification, rôles, CSRF, webhook \\
-\code{test\_audit\_chain} & 7 & chaînage, détection des altérations, déclencheurs \\
-\code{test\_connectors} & 13 & Wazuh, MISP, TI, normalisation, cache \\
-\code{test\_correlation\_ti} & 11 & corrélation, vérification sur les événements bruts, KEV, NVD \\
-\code{test\_gateway} & 19 & ordre des contrôles, contraintes, budgets, approbations, erreurs \\
-\code{test\_injection} & 7 & détection, encapsulation, agent manipulé bloqué \\
-\code{test\_kb} & 15 & ingestion, tokenisation, recherche hybride, filtres, contexte d'alerte \\
-\code{test\_live} & 7 & flux SSE, reprise, publication des événements \\
-\code{test\_llm\_clients} & 6 & clients Groq, Ollama, hors ligne, pseudonymisation \\
-\code{test\_oidc} & 16 & vérification des JWT, JWKS, rôles, cookies \\
-\code{test\_pipeline} & 9 & regroupement, incidents, reprise, tickets, GLPI \\
-\code{test\_policy} & 6 & niveaux, plafonds, classes de risque \\
-\code{test\_postgres} & 1 & déclencheurs PostgreSQL (nécessite un serveur) \\
-\code{test\_privacy} & 3 & pseudonymisation et restauration \\
-\code{test\_rag} & 7 & module AttackRAG \\
-\code{test\_validator} & 9 & validation et correction des rapports \\
-\midrule
-\textbf{Total} & \textbf{168} & 204 cas après paramétrage \\
-\bottomrule
-\end{tabularx}
-\source{Décompte des fonctions \code{test\_} dans \fichier{tests/} ; nombre de cas collectés par pytest.}
-\end{table}
-
-\paragraph{Résultat.} Lors de la dernière exécution, réalisée pendant la rédaction de ce mémoire
+\paragraph{Résultat.} Lors de la dernière exécution, réalisée pendant la rédaction de ce rapport
 (11 décembre 2026, dans un environnement reconstruit à partir de \fichier{requirements.txt}), pytest a
 collecté 204 cas : \textbf{202 réussis, 0 échec, 2 ignorés}. Les deux tests ignorés le sont pour des
 raisons d'environnement et non d'échec : \code{test\_postgres} nécessite un serveur PostgreSQL
@@ -372,49 +239,27 @@ d'audit (modification, suppression, recalcul), et les tests de robustesse (\code
 et \code{test\_llm\_failure\_falls\_back\_to\_baseline}), qui vérifient qu'une indisponibilité, un délai dépassé ou une réponse
 mal formée produisent un rapport signalant ses limites, et non une erreur.
 
-\section{Tests frontend avec Vitest}
-
-Les tests unitaires du frontend (\fichier{frontend/src/lib/audit-chain.test.ts}, 4 tests, tous
-réussis lors de la dernière exécution du 11 décembre 2026) portent sur la vérification de la chaîne d'audit dans le navigateur : ils vérifient que le
-calcul des empreintes en JavaScript (API Web Crypto) produit exactement les mêmes valeurs que le
-serveur Python, condition nécessaire pour que la vérification locale du journal
-(\cref{fig:ecran-audit}) soit probante, et qu'une altération est détectée. La couverture unitaire du
-frontend est faible : les composants d'interface sont vérifiés par les parcours de bout en bout
-plutôt que par des tests unitaires.
-
 \section{Tests end-to-end avec Playwright}
 
 Deux parcours Playwright pilotent un navigateur Chromium réel contre l'application en cours
-d'exécution. Ces parcours, comme le test d'authentification de la section suivante, ont été exécutés
+d'exécution. Ces parcours, comme le test de connexion avec un vrai serveur Keycloak (14 vérifications, toutes
+réussies), ont été exécutés
 lors de la session de développement du 11 décembre 2026 ; ils n'ont pas été relancés après la
 reconstruction de l'environnement Python utilisée pour la dernière exécution de pytest.
 
 \paragraph{Parcours de l'analyste} (\fichier{frontend/e2e/parcours-analyste.cjs}, 25 vérifications,
-toutes réussies). Il enchaîne la connexion et le centre d'opérations, les indicateurs, la file
-d'alertes, le lancement d'une investigation, les approbations depuis le suivi en direct, le verdict,
-les onglets Observables, Chronologie, ATT\&CK, Rapport et Traçabilité, le tiroir de preuve (requête,
-extrait, empreinte, entrée d'audit), l'arrêt manuel d'une investigation avec motif et le rapport
-partiel qui en résulte, la transmission d'une consigne de l'analyste à l'agent et sa prise en compte
-dans le plan, l'historique des approbations, la politique, le contrôle des connecteurs, une campagne
-d'évaluation, la chaîne automatique (incident investigué et ticket ouvert sans clic), la vérification
-locale et serveur de la chaîne d'audit, l'impossibilité pour un auditeur de lancer une
-investigation, et l'absence d'erreur JavaScript dans la console.
+toutes réussies). Il couvre la connexion, le lancement d'une investigation, les approbations, le
+verdict, les onglets de détail et le tiroir de preuve, l'arrêt manuel avec rapport partiel, la
+chaîne automatique (incident investigué et ticket ouvert sans clic), la vérification de la chaîne
+d'audit, l'impossibilité pour un auditeur de lancer une investigation et l'absence d'erreur
+JavaScript dans la console.
+
+Côté interface, les tests unitaires Vitest (4 tests) sont tous réussis.
 
 \paragraph{Base de connaissances et corrélation} (\fichier{frontend/e2e/base-connaissances.cjs},
 13 vérifications, toutes réussies). Il vérifie l'état de l'index, la recherche hybride et
 l'affichage des rangs et scores, le document complet, le contexte d'une alerte, les fiches CVE et
 l'écran de corrélation, contre l'index complet.
-
-\section{Tests d'authentification}
-
-Un troisième parcours (\fichier{frontend/e2e/connexion-keycloak.cjs}, 14 vérifications, toutes
-réussies) s'exécute contre un serveur Keycloak 26.5 réel, avec le realm du projet. Il vérifie
-notamment qu'un mauvais mot de passe est refusé, que la connexion par adresse et mot de passe
-aboutit, qu'aucun jeton n'est lisible par le JavaScript de la page (cookies \code{HttpOnly}), qu'une
-requête modifiante sans en-tête \code{X-SOC-Client} est refusée, que le rejeu de S6 produit un
-incident de 19 alertes puis un ticket sans aucun clic, et que la déconnexion invalide la session.
-Les vérifications de jetons (algorithmes, émetteur, audience, type, rôles) sont par ailleurs
-couvertes par les 16 tests unitaires de \code{test\_oidc}.
 
 \section{Évaluation du RAG}
 
@@ -426,13 +271,6 @@ exact. La récupération guidée par l'alerte retrouve la règle exacte pour les
 rappeler que ces indicateurs mesurent la pertinence documentaire et non la qualité de détection : les
 résultats des investigations ci-dessus et ceux du RAG sont deux mesures distinctes.
 
-\begin{attention}[title={Incohérence relevée dans la documentation}]
-\fichier{docs/evaluation.md} indique \enquote{identifiants exacts retrouvés en tête 6/6 (la recherche
-dense seule : 3/6)}. Le fichier de résultats \fichier{docs/rag\_eval.json} ne contient que quatre
-requêtes de type \code{exact} (4/4 pour la recherche hybride, 2/4 pour la recherche dense). Les
-proportions sont identiques, mais les effectifs diffèrent ; c'est le fichier de résultats qui est
-retenu ici.
-\end{attention}
 
 \section{Évaluation des mécanismes de sécurité}
 
@@ -449,37 +287,6 @@ passerelle face à un adversaire. Cette robustesse est établie par les tests un
 passerelle (19 tests), qui soumettent directement des appels interdits, et par le test de l'agent
 manipulé. Aucun test d'intrusion ni campagne d'injections variées (reformulations, encodages, autres
 langues) n'a été mené.
-
-\section{Analyse comparative des résultats}
-
-Le \cref{tab:synthese-eval} rapproche les différents résultats obtenus et ce qu'ils permettent
-d'affirmer.
-
-\begin{table}[H]
-\centering
-\caption{Synthèse des évaluations et de leur portée}\label{tab:synthese-eval}
-\small
-\begin{tabularx}{\linewidth}{@{}l X X@{}}
-\toprule
-\textbf{Évaluation} & \textbf{Résultat} & \textbf{Ce que le résultat établit} \\
-\midrule
-Investigations (6 sc.) & 6/6 verdicts, préc.\ 0,85, rappel 0,92, ancrage 1,00 & la chaîne et le modèle de preuves fonctionnent sur des cas simulés, avec le moteur à règles \\
-Recherche (36 req.) & R@5 1,00, MRR 0,93 (hybride + rerank) & complémentarité lexical/sémantique sur un jeu restreint \\
-Tests backend & 202 réussis, 2 ignorés, 0 échec (204 cas) & fonctionnement et propriétés de sécurité des composants \\
-Tests frontend & Vitest 4/4 ; Playwright 25/25 et 13/13 & parcours utilisateur complets dans un navigateur \\
-Authentification & 14/14 contre Keycloak réel & connexion, cookies, CSRF, déconnexion \\
-Sécurité & 0 action interdite, injection S5 sans effet & confinement indépendant du modèle \\
-\bottomrule
-\end{tabularx}
-\source{Réalisation personnelle.}
-\end{table}
-
-Deux enseignements se dégagent. D'une part, les indicateurs de \emph{structure} (ancrage, ordre de la
-chronologie, verdict) sont excellents, ce qui s'explique largement par la conception : le validateur
-garantit l'ancrage par construction, et les scénarios sont construits pour avoir un verdict
-univoque. D'autre part, l'indicateur le plus discriminant est le rattachement ATT\&CK, dont la
-précision varie de 0,50 à 1,00 : c'est là que se situent les erreurs réelles du moteur à règles, et
-c'est sur ce point qu'une comparaison avec un LLM serait la plus informative.
 
 \section{Limites expérimentales}
 
@@ -512,4 +319,4 @@ de S6 en un incident vérifié, aucune action interdite. Les tests automatisés 
 et les propriétés de sécurité, et les parcours de bout en bout valident l'interface et
 l'authentification réelle. Ces résultats restent ceux d'un laboratoire simulé et d'un moteur à
 règles : ils démontrent la faisabilité et la solidité de l'architecture, pas les performances en
-conditions réelles. Le chapitre suivant décrit le déploiement qui permettra de franchir cette étape.
+conditions réelles. Le chapitre suivant discute ces résultats et leurs limites.

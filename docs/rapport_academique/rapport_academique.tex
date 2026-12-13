@@ -1,8 +1,8 @@
 % =====================================================================
-%  Mémoire de projet de fin d'études — document principal
+%  Rapport de projet de fin de module — document principal
 %  Compilation : voir README.md (latexmk -pdf rapport_academique.tex)
 % =====================================================================
-\documentclass[12pt,a4paper,openany]{report}
+\documentclass[11pt,a4paper,openany]{report}
 \input{preambule}
 \input{informations}
 
@@ -13,7 +13,7 @@
 \pagenumbering{roman}
 \input{chapters/00_pages_preliminaires}
 
-% ---------------------------------------------------------------- corps du mémoire
+% ---------------------------------------------------------------- corps du rapport
 \cleardoublepage
 \pagenumbering{arabic}
 \input{chapters/01_introduction_generale}
@@ -25,7 +25,6 @@
 \input{chapters/07_securite_gouvernance}
 \input{chapters/08_interface_realisation}
 \input{chapters/09_experimentation_evaluation}
-\input{chapters/10_deploiement_configuration}
 \input{chapters/11_discussion_perspectives}
 \input{chapters/12_conclusion_generale}
 
@@ -35,6 +34,6 @@
 % ---------------------------------------------------------------- annexes
 \appendix
 \renewcommand{\chaptername}{Annexe}
-\input{annexes/annexes}
+\input{chapters/10_deploiement_configuration}
 
 \end{document}
