@@ -20,6 +20,8 @@ services:
     env_file: .env
     environment:
       DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-prepcast}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-prepcast}
+      MODEL_DIR: /app/models_store
+      DEMO_MODE: ${DEMO_MODE:-${SEED_DEMO:-false}}
     volumes:
       - models:/app/models_store
     depends_on:

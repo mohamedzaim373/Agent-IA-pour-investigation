@@ -11,11 +11,21 @@ export class ApiError extends Error {
 }
 
 let accessToken: string | null = null;
+let establishmentId: number | null = null;
 let onSessionLost: () => void = () => undefined;
 let refreshing: Promise<TokenResponse | null> | null = null;
 
 export function setAccessToken(token: string | null): void {
   accessToken = token;
+}
+
+export function getAccessToken(): string | null {
+  return accessToken;
+}
+
+/** Active establishment, sent as X-Establishment-Id (multi-site direction accounts). */
+export function setEstablishmentId(id: number | null): void {
+  establishmentId = id;
 }
 
 export function setSessionLostHandler(handler: () => void): void {
@@ -27,10 +37,10 @@ async function parseError(response: Response): Promise<ApiError> {
   try {
     const body = (await response.json()) as { detail?: unknown };
     if (typeof body.detail === "string") message = body.detail;
-    else if (Array.isArray(body.detail)) message = "Certaines valeurs saisies sont invalides.";
   } catch {
     /* empty or non-JSON body */
   }
+  if (response.status >= 500) message = "Le serveur a rencontré une erreur. Réessayez.";
   return new ApiError(message, response.status);
 }
 
@@ -39,6 +49,7 @@ async function send(path: string, init: RequestInit): Promise<Response> {
   if (init.body && !(init.body instanceof FormData))
     headers.set("Content-Type", "application/json");
   if (accessToken) headers.set("Authorization", `Bearer ${accessToken}`);
+  if (establishmentId !== null) headers.set("X-Establishment-Id", String(establishmentId));
   try {
     return await fetch(path, { ...init, headers, credentials: "same-origin" });
   } catch {
@@ -64,7 +75,7 @@ export function refreshSession(): Promise<TokenResponse | null> {
   return refreshing;
 }
 
-export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
+async function request(path: string, init: RequestInit): Promise<Response> {
   let response = await send(path, init);
   if (response.status === 401 && !path.startsWith("/api/auth/")) {
     if (await refreshSession()) {
@@ -75,6 +86,17 @@ export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
     }
   }
   if (!response.ok) throw await parseError(response);
+  return response;
+}
+
+export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const response = await request(path, init);
   if (response.status === 204) return undefined as T;
   return (await response.json()) as T;
 }
+
+export async function apiBlob(path: string): Promise<Blob> {
+  return (await request(path, {})).blob();
+}
+
+export const json = (body: unknown): RequestInit => ({ body: JSON.stringify(body) });

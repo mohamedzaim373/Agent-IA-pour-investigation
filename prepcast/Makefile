@@ -29,7 +29,7 @@ migrate:  ## Applique les migrations Alembic
 seed:  ## Charge les données de démo (idempotent)
 	$(BACK) $(PY) -m scripts.seed_demo
 
-train:  ## Entraîne les modèles de tous les plats (phase 3)
+train:  ## Entraîne les modèles de tous les plats
 	$(BACK) $(PY) -m scripts.train_all
 
 test: test-back test-front  ## Tous les tests

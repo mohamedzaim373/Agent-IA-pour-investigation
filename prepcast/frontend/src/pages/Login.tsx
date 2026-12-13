@@ -5,10 +5,16 @@ import { Navigate, useLocation, useNavigate } from "react-router-dom";
 import { ApiError } from "../api/client";
 import { useAuth } from "../auth/context";
 import { Logo } from "../components/layout/Logo";
+import { homeFor } from "../lib/nav";
 
-const DEMO_ACCOUNTS = ["accueil", "cuisine", "direction"].map(
-  (role) => `${role}@atlas.prepcast.ma`,
-);
+const DEMO_ACCOUNTS: [string, string][] = [
+  ["accueil@atlas.prepcast.ma", "Accueil · Riad Hôtel Atlas"],
+  ["cuisine@atlas.prepcast.ma", "Cuisine · Riad Hôtel Atlas"],
+  ["direction@atlas.prepcast.ma", "Direction · Riad Hôtel Atlas"],
+  ["direction@zitoun.prepcast.ma", "Direction · Restaurant Dar Zitoun"],
+  ["direction@majorelle.prepcast.ma", "Direction · Café Majorelle"],
+  ["direction@groupe.prepcast.ma", "Direction multi-sites"],
+];
 const SHOW_DEMO = import.meta.env.DEV || import.meta.env.VITE_SHOW_DEMO_ACCOUNTS === "true";
 
 export function Login() {
@@ -20,7 +26,7 @@ export function Login() {
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
 
-  if (user) return <Navigate to="/" replace />;
+  if (user) return <Navigate to={homeFor(user.role)} replace />;
 
   async function submit(event: FormEvent) {
     event.preventDefault();
@@ -28,8 +34,8 @@ export function Login() {
     setError(null);
     try {
       await login(email, password);
-      const from = (location.state as { from?: string } | null)?.from ?? "/";
-      navigate(from, { replace: true });
+      const from = (location.state as { from?: string } | null)?.from;
+      if (from && from !== "/") navigate(from, { replace: true });
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Connexion impossible.");
     } finally {
@@ -38,56 +44,51 @@ export function Login() {
   }
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-forest p-4">
-      <form onSubmit={submit} className="w-full max-w-sm rounded-3xl bg-cream p-8 shadow-xl">
-        <Logo size={40} />
-        <p className="mt-2 text-sm text-ink/70">Prévoir juste assez, à chaque service.</p>
-
-        <label className="label mt-8 block" htmlFor="email">
-          E-mail
-        </label>
+    <div className="login">
+      <form onSubmit={submit}>
+        <Logo dark size={36} />
+        <p className="mut small" style={{ marginTop: 6 }}>
+          Prévoir juste assez, à chaque service.
+        </p>
+        <label htmlFor="email">E-mail</label>
         <input
           id="email"
           type="email"
           autoComplete="username"
           required
-          className="input mt-1"
           value={email}
           onChange={(e) => setEmail(e.target.value)}
         />
-        <label className="label mt-4 block" htmlFor="password">
-          Mot de passe
-        </label>
+        <label htmlFor="password">Mot de passe</label>
         <input
           id="password"
           type="password"
           autoComplete="current-password"
           required
-          className="input mt-1"
           value={password}
           onChange={(e) => setPassword(e.target.value)}
         />
         {error && (
-          <p role="alert" className="mt-4 rounded-xl bg-alert/10 px-3 py-2 text-sm text-alert">
+          <p role="alert" className="err">
             {error}
           </p>
         )}
-        <button type="submit" className="btn-primary mt-6 w-full" disabled={pending}>
+        <button
+          type="submit"
+          className="btn o"
+          style={{ width: "100%", marginTop: 20 }}
+          disabled={pending}
+        >
           {pending ? "Connexion…" : "Se connecter"}
         </button>
-
         {SHOW_DEMO && (
-          <div className="mt-6 border-t border-forest/10 pt-4 text-xs text-ink/60">
-            <p className="font-semibold">Comptes de démonstration (Riad Hôtel Atlas)</p>
-            <ul className="mt-1 space-y-0.5">
-              {DEMO_ACCOUNTS.map((account) => (
+          <div className="accounts">
+            <b>Comptes de démonstration</b> (mot de passe dans .env.example)
+            <ul style={{ margin: "6px 0 0", paddingLeft: 18 }}>
+              {DEMO_ACCOUNTS.map(([account, label]) => (
                 <li key={account}>
-                  <button
-                    type="button"
-                    className="underline decoration-dotted hover:text-ember-dark"
-                    onClick={() => setEmail(account)}
-                  >
-                    {account}
+                  <button type="button" onClick={() => setEmail(account)} title={account}>
+                    {label}
                   </button>
                 </li>
               ))}

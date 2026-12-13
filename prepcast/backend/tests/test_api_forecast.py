@@ -265,3 +265,22 @@ def test_websocket_refuses_bad_token_and_other_tenant(demo_ids: dict[str, int]) 
         with pytest.raises(WebSocketDisconnect):
             with tc.websocket_connect(f"/ws/service/{day_id}?token={other}") as ws:
                 ws.receive_json()
+
+
+def test_access_token_never_reaches_the_logs() -> None:
+    import logging
+
+    from app.core.logging import RedactTokens
+
+    record = logging.LogRecord(
+        "uvicorn.error",
+        logging.INFO,
+        "",
+        0,
+        '%s - "WebSocket %s" [accepted]',
+        ("127.0.0.1:1", "/ws/service/1?token=abc.def.ghi&est=2"),
+        None,
+    )
+    assert RedactTokens().filter(record)
+    assert "abc.def" not in record.getMessage()
+    assert "token=[masqué]&est=2" in record.getMessage()

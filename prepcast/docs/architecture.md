@@ -47,8 +47,9 @@ enregistrée et alimente le bilan.
 
 Chaque fois, l'option la plus simple a été retenue.
 
-1. **Un utilisateur = un établissement.** Le sélecteur multi-sites de la direction viendra en
-   phase 4, par un compte par site ; pas de table d'appartenance multiple pour l'instant.
+1. **Multi-sites par appartenance.** Chaque utilisateur a un établissement d'attache ; la table
+   `user_establishments` lui en ouvre d'autres (compte de démo `direction@groupe.prepcast.ma`).
+   Le site actif voyage dans l'en-tête `X-Establishment-Id`, vérifié à chaque requête.
 2. **`audit_logs.establishment_id`** ajouté au modèle prévu, pour filtrer le journal par établissement
    sans jointure et pour qu'il survive à la suppression d'un utilisateur (`user_id` passe à NULL).
 3. **`model_versions.is_active`** ajouté : le registre charge la dernière version active par
@@ -64,9 +65,29 @@ Chaque fois, l'option la plus simple a été retenue.
 8. **Fuseau horaire** `Africa/Casablanca` (paramètre `TIMEZONE`), base IANA embarquée via `tzdata`.
    Le jour de la semaine du service est une donnée saisie (contexte du modèle) et non déduite de la
    date, pour que la démo soit un mardi quel que soit le jour du lancement.
-9. **Données de démo** : le service de démo (petit-déjeuner du Riad Hôtel Atlas) est créé à la date du
-   jour. Les 180 jours d'historique simulé sont ajoutés en phase 3, avec `ml/synthetic.py`.
+9. **Données de démo** : chaque service de démo est créé à la date du jour, avec les effectifs, le
+   signal et l'horloge de la plateforme actuelle (petit-déjeuner de l'hôtel : 100 prévus, 60 servis,
+   « Départ de groupe : −30 » à 09:12, horloge 09:30).
 10. **Polices auto-hébergées** (`@fontsource`, licence OFL) plutôt que Google Fonts : aucune requête
     vers un tiers, CSP `font-src 'self'`. Vite ne les intègre pas en `data:`, sinon la CSP les bloque.
-11. **Démarrage du conteneur backend** : `alembic upgrade head`, puis le seed si `SEED_DEMO=true`,
-    puis uvicorn sous un utilisateur non root.
+11. **Démarrage du conteneur backend** : `alembic upgrade head`, puis, si `SEED_DEMO=true`, le seed et
+    l'entraînement de tous les plats (quelques secondes), puis uvicorn sous un utilisateur non root.
+12. **Historique simulé non stocké.** Il est recalculé à l'entraînement par `ml/synthetic.py`, graine
+    `segment|service|plat|ratio`, portage exact du générateur JavaScript de la plateforme (mêmes lignes).
+    Seul l'historique importé en CSV est stocké (`history_records`) ; il remplace le simulé dès 30 lignes.
+13. **Registre des modèles par empreinte.** Un modèle est réentraîné seulement si son empreinte change
+    (graine, source, Cr, Cs, hyperparamètres, nombre de lignes). Changer Cr ou Cs relance l'entraînement
+    en tâche de fond ; `make train` utilise un pool de processus (34 plats en moins de 10 s).
+14. **Horloge de démonstration** (`DEMO_MODE=true`) : le service du jour garde une heure figée
+    (`service_days.clock`) pour que la démo tombe toujours au même moment ; « Rejouer le service » la fait
+    avancer sur 40 minutes en ~11 s. Hors mode démo, l'horloge est l'heure réelle de Casablanca.
+15. **Bilan sur 28 jours** : calculé sur les jours de test du backtest de chaque plat. Une pièce de
+    monnaie à graine fixe désigne les jours « avec conseil » (niveau du modèle) et « sans conseil »
+    (méthode du chef simulée). Les ruptures sont converties en minutes sur une fenêtre de 45 min.
+16. **Temps réel minimal** : le WebSocket n'envoie qu'un ordre « rafraîchir » (avec un message de toast) ;
+    le navigateur relit la prévision par l'API. Une seule source de vérité, pas de logique dans le canal.
+17. **Mode dégradé** : un plat dont le modèle échoue est renvoyé avec `status = "unavailable"` et sans
+    quantité ; l'interface l'affiche et laisse décider le chef. Si l'API ne répond plus, un bandeau le dit.
+18. **Frontend** : le style reprend la feuille CSS de la plateforme (`styles/theme.css`) plutôt que des
+    classes Tailwind, pour rester fidèle à la maquette. Les pages à graphiques (Modèle IA, Bilan) sont
+    chargées à la demande.
