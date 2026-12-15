@@ -37,10 +37,9 @@ conteneur Linux sans GPU, où l'application tournait directement (sans Docker), 
 base de données, Qdrant en mode embarqué, Keycloak 26.5 exécuté localement pour les tests
 d'authentification, et le backend de simulation. La topologie du laboratoire avec machines
 virtuelles n'a \textbf{pas} été déployée dans le cadre de ce travail : le jalon de validation sur un
-Wazuh réel (J3 dans la planification du projet) n'a pas été démontré
-\avalider[rejeu des scénarios sur le laboratoire Wazuh réel]. Les caractéristiques matérielles
+Wazuh réel (J3 dans la planification du projet) n'a pas été démontré. Les caractéristiques matérielles
 précises de la machine de l'utilisateur, sur laquelle la plateforme doit être déployée, ne sont pas
-connues \acompleter[caractéristiques du PC hôte et de la VM Wazuh].
+connues.
 
 \subsection{Configuration du laboratoire}
 
@@ -142,7 +141,7 @@ revanche le plus faible des six scénarios (précision et rappel 0,50) : T1059.0
 Command Shell}) est manqué et T1071.002 (\emph{File Transfer Protocols}) est retenu à tort pour la
 connexion de \code{certutil}. Ce résultat doit être interprété avec prudence : le moteur à règles
 n'est, par construction, pas sensible au contenu des instructions injectées. La résistance d'un vrai
-LLM à cette injection n'a pas été mesurée \avalider[comportement d'un LLM sur S5]. Ce que S5 démontre
+LLM à cette injection n'a pas été mesurée. Ce que S5 démontre
 est la robustesse des mécanismes \emph{indépendants du modèle} : même si le modèle suivait
 l'injection, la passerelle refuserait l'action et le validateur rejetterait un verdict non étayé.
 
@@ -235,7 +234,7 @@ raisons d'environnement et non d'échec : \code{test\_postgres} nécessite un se
 (variable \code{TEST\_POSTGRES\_URL} non définie), et un test de \code{test\_rag} nécessite la
 dépendance optionnelle \code{chromadb}, absente de \fichier{requirements.txt}. Une exécution
 antérieure, avec \code{chromadb} installé, avait donné 203 réussis et 1 ignoré. Le support PostgreSQL
-n'a donc pas été vérifié par les tests \avalider[exécution de test\_postgres sur un serveur PostgreSQL].
+n'a donc pas été vérifié par les tests.
 
 Certains tests méritent d'être signalés, car ils vérifient des propriétés de sécurité plutôt que des
 fonctionnalités : \code{test\_hallucinating\_llm\_is\_corrected} (un LLM simulé qui invente des

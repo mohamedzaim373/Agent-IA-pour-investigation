@@ -66,7 +66,7 @@ correspondant dans \fichier{lab/wazuh/ossec.conf} : le gestionnaire exécute le 
 chaque alerte qui satisfait le filtre configuré, et le script transmet l'alerte à l'URL du
 webhook avec le secret. Cette intégration n'a pas pu être exercée contre un gestionnaire
 Wazuh réel dans l'environnement de développement ; elle est vérifiée par des tests qui
-simulent l'appel HTTP \avalider[recette de l'intégration sur la VM Wazuh].
+simulent l'appel HTTP.
 
 \subsection{Chaîne automatique d'investigation}
 
@@ -206,7 +206,7 @@ il permet d'exécuter et de tester toute la plateforme sans clé ni GPU. Il ne r
 LLM : il ne reconnaît qu'un ensemble fini de comportements, listés dans
 \fichier{agent/llm/offline.py} (\fichier{docs/ecarts.md}). Tous les résultats
 d'investigation présentés au \cref{chap:evaluation} ont été obtenus avec ce modèle ; aucune
-campagne avec Groq ou Ollama n'a été exécutée \avalider[campagne d'évaluation avec un LLM].
+campagne avec Groq ou Ollama n'a été exécutée.
 
 \subsection{Connecteurs et Threat Intelligence}
 
@@ -264,8 +264,7 @@ et la description reprend le verdict, la synthèse, les facteurs de risque, la c
 les techniques, la chronologie, les IOC, les recommandations à valider, les étapes
 d'investigation, la table des alertes et un lien vers l'incident. L'intégration GLPI est
 testée contre un faux serveur GLPI qui reproduit l'API (session, ticket, suivis, statut,
-indisponibilité puis renvoi) ; elle n'a pas été testée contre une instance GLPI réelle
-\avalider[recette contre une instance GLPI].
+indisponibilité puis renvoi) ; elle n'a pas été testée contre une instance GLPI réelle.
 
 \subsection{Communication temps réel}
 
@@ -290,7 +289,7 @@ les invalidations de cache sont regroupées par fenêtres de 250~ms, et en cas d
 écrans reviennent provisoirement à une relecture toutes les 10~secondes. Une mesure
 effectuée pendant le développement a relevé zéro requête vers l'API pendant 12~secondes
 d'inactivité, et l'apparition d'un incident moins de 0,1~s après le rejeu d'un scénario,
-dans l'environnement local de développement \avalider[mesure non archivée dans le dépôt].
+dans l'environnement local de développement.
 
 La documentation \fichier{docs/interface.md} contient encore, dans son tableau des écrans,
 la mention d'une relecture toutes les 2~secondes pour le centre d'opérations et le suivi
@@ -379,7 +378,7 @@ MISP & exacte & \code{misp\_lookup} (profil Docker optionnel) & -- \\
 Les services de la seconde moitié du tableau ne sont actifs que si leur clé est fournie. Pendant
 la réalisation de ce travail, aucune clé VirusTotal, AbuseIPDB ou abuse.ch n'était configurée :
 ces connecteurs ont été testés par des tests unitaires avec des réponses simulées, mais pas contre
-les services réels \avalider[interrogation réelle des services de TI].
+les services réels.
 
 \subsection{Pipeline d'ingestion}
 
